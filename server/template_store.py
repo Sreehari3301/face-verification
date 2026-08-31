@@ -37,8 +37,20 @@ class InMemoryStore:
     def set(self, key: str, value: str) -> None:
         self._data[key] = value
 
+    def delete(self, key: str) -> bool:
+        if key in self._data:
+            del self._data[key]
+            return True
+        return False
+
+    def clear(self) -> None:
+        self._data.clear()
+
+    def list_users(self) -> list[str]:
+        return [k.replace("template:", "") for k in self._data.keys() if k.startswith("template:")]
+
     def count(self) -> int:
-        return len(self._data)
+        return len(self.list_users())
 
 
 class UpstashRedisStore:
@@ -60,17 +72,45 @@ class UpstashRedisStore:
         resp = requests.post(f"{self.url}/set/{key}", headers=self.headers,
                               data=value.encode("utf-8"), timeout=5)
         resp.raise_for_status()
+        # Keep track of user_id in _enrolled_users set
+        if key.startswith("template:"):
+            user_id = key.replace("template:", "")
+            try:
+                requests.get(f"{self.url}/sadd/_enrolled_users/{user_id}", headers=self.headers, timeout=3)
+            except Exception:
+                pass
+
+    def delete(self, key: str) -> bool:
+        resp = requests.post(f"{self.url}/del/{key}", headers=self.headers, timeout=5)
+        if key.startswith("template:"):
+            user_id = key.replace("template:", "")
+            try:
+                requests.get(f"{self.url}/srem/_enrolled_users/{user_id}", headers=self.headers, timeout=3)
+            except Exception:
+                pass
+        return resp.status_code == 200
+
+    def clear(self) -> None:
+        resp = requests.post(f"{self.url}/flushdb", headers=self.headers, timeout=5)
+        resp.raise_for_status()
+
+    def list_users(self) -> list[str]:
+        try:
+            resp = requests.get(f"{self.url}/smembers/_enrolled_users", headers=self.headers, timeout=5)
+            if resp.status_code == 200:
+                res = resp.json().get("result")
+                if isinstance(res, list):
+                    return res
+        except Exception:
+            pass
+        return []
 
     def count(self) -> int:
-        # Upstash REST doesn't give a free key-count without SCAN; keep a
-        # side counter key for the /health endpoint's convenience only --
-        # not used for anything security-relevant.
-        raw = self.get("_template_count")
-        return int(raw) if raw else 0
+        users = self.list_users()
+        return len(users)
 
     def increment_count(self) -> None:
-        current = self.count()
-        self.set("_template_count", str(current + 1))
+        pass
 
 
 def get_store():

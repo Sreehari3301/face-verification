@@ -199,11 +199,42 @@ def client_enroll(req: ClientEnrollRequest):
         raise HTTPException(status_code=500, detail=f"Enrollment failed on server: {str(e)}")
 
 
+@app.get("/api/users")
+def get_enrolled_users():
+    try:
+        users = STORE.list_users()
+        return {"users": users, "count": len(users)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.get("/api/client/exists/{user_id}")
 def user_exists(user_id: str):
     try:
         raw = STORE.get(f"template:{user_id}")
         return {"exists": raw is not None}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.delete("/api/client/delete/{user_id}")
+def delete_user(user_id: str):
+    try:
+        deleted = STORE.delete(f"template:{user_id}")
+        if not deleted:
+            raise HTTPException(status_code=404, detail=f"User '{user_id}' not found")
+        return {"status": "deleted", "user_id": user_id}
+    except HTTPException as e:
+        raise e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/db/clear")
+def clear_db():
+    try:
+        STORE.clear()
+        return {"status": "cleared"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

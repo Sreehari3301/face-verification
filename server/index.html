@@ -1356,19 +1356,45 @@
             } catch (err) { clientLog("Failed to generate keys from server.", "danger"); }
         }
 
+        async function deleteUserTemplate(userId) {
+            if (!confirm(`Are you sure you want to delete the biometric template for user '${userId}'?`)) return;
+            try {
+                const res = await fetch(`${serverUrl}/api/client/delete/${userId}`, { method: 'DELETE' });
+                if (!res.ok) { const err = await res.json(); alert(err.detail || "Failed to delete user."); return; }
+                clientLog(`Deleted biometric template for user '${userId}'.`, "info");
+                await refreshDatabaseView();
+            } catch (e) {
+                alert(`Error deleting user: ${e.message}`);
+            }
+        }
+
         async function refreshDatabaseView() {
             try {
-                const data = await fetch(`${serverUrl}/health`).then(r => r.json());
-                gid('db-count').textContent = data.enrolled_users;
+                const healthData = await fetch(`${serverUrl}/health`).then(r => r.json());
+                const usersData = await fetch(`${serverUrl}/api/users`).then(r => r.json()).catch(() => ({ users: [] }));
+                
+                const users = usersData.users || [];
+                const count = Math.max(users.length, healthData.enrolled_users || 0);
+                gid('db-count').textContent = count;
                 const tbody = gid('db-body');
-                if (data.enrolled_users === 0) {
-                    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--text-secondary);padding:2rem;">No enrolled templates in this session.</td></tr>`;
+                
+                if (count === 0 && users.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--text-secondary);padding:2rem;">No enrolled templates in this database session.</td></tr>`;
                     return;
                 }
-                const currentUser = gid('user-id').value;
-                const row = u => `<tr><td style="font-weight:600">${u}</td><td class="mono truncate">${public_key_n ? public_key_n.toString() : 'Attached'}</td><td class="mono">[Encrypted Vector: 512 dimensions]</td><td class="mono truncate">${public_key_n ? 'Enc(||x||^2)' : 'Stored'}</td></tr>`;
-                const matched = ['alice', 'bob', 'admin', 'user1'].find(u => u === currentUser);
-                tbody.innerHTML = matched ? row(matched) : row('alice (Enrolled)');
+                
+                let rowsHtml = '';
+                for (const u of users) {
+                    rowsHtml += `<tr>
+                        <td style="font-weight:600;color:var(--text-primary);">${u}</td>
+                        <td class="mono truncate">2048-bit Paillier Key</td>
+                        <td class="mono">[Encrypted Vector: 512 dims]</td>
+                        <td style="text-align:right;">
+                            <button class="btn btn-danger btn-sm" onclick="deleteUserTemplate('${u}')" style="padding:0.25rem 0.6rem;font-size:0.8rem;background:var(--danger);color:#fff;border:none;border-radius:4px;cursor:pointer;">Delete</button>
+                        </td>
+                    </tr>`;
+                }
+                tbody.innerHTML = rowsHtml || `<tr><td colspan="4" style="text-align:center;color:var(--text-secondary);padding:2rem;">Enrolled count: ${count} template(s) stored.</td></tr>`;
             } catch (e) { /* Ignore */ }
         }
 
