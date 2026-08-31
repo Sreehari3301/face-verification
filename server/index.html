@@ -1265,7 +1265,7 @@
         }
 
         function startFaceWatch() {
-            if (faceScanInterval) return; // already watching
+            if (faceScanActive) return; // already watching
             const overlay = gid('countdown-overlay'), textSpan = gid('countdown-text');
             overlay.style.display = 'flex';
             if (textSpan) textSpan.textContent = 'Align your face...';
