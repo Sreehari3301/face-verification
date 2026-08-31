@@ -734,16 +734,15 @@
                         <span id="countdown-text">Aligning Face...</span>
                     </div>
                 </div>
-                <!-- Photo Confirmation Overlay -->
-                <div id="photo-confirm-overlay"
-                    style="display:none;position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(10,11,16,0.92);backdrop-filter:blur(10px);z-index:20;flex-direction:column;align-items:center;justify-content:center;padding:1rem;text-align:center;">
-                    <div style="font-size:1.1rem;font-weight:700;color:var(--text-primary);margin-bottom:0.4rem;">📸 Face Photo Captured</div>
-                    <img id="confirm-photo-preview" src="" alt="Captured Face" style="width:130px;height:130px;border-radius:18px;object-fit:cover;border:3px solid var(--accent-primary);margin-bottom:0.75rem;box-shadow:0 8px 30px rgba(99,102,241,0.4);background:var(--bg-primary);">
-                    <p style="font-size:0.85rem;color:var(--text-secondary);margin-bottom:1rem;">Do you want to use this photo or retake?</p>
-                    <div style="display:flex;gap:0.75rem;">
-                        <button class="btn btn-primary" onclick="acceptCapturedPhoto()" style="padding:0.55rem 1.25rem;background:var(--success);border:none;color:#fff;font-weight:600;cursor:pointer;">✅ Use This Photo</button>
-                        <button class="btn btn-secondary" onclick="retakePhoto()" style="padding:0.55rem 1.25rem;cursor:pointer;">🔄 Retake Photo</button>
-                    </div>
+            </div>
+
+            <!-- Dedicated Photo Confirmation Card (shows below camera box when photo is captured) -->
+            <div class="action-form-container" id="photo-confirm-card" style="display:none;text-align:center;border:1px solid var(--accent-primary);box-shadow:0 0 20px rgba(99,102,241,0.2);">
+                <div style="font-size:1rem;font-weight:700;color:var(--text-primary);">📸 Face Photo Captured</div>
+                <p style="font-size:0.82rem;color:var(--text-secondary);margin:0.25rem 0 0.85rem 0;">Do you want to use this captured photo for verification?</p>
+                <div style="display:flex;gap:0.75rem;justify-content:center;">
+                    <button class="btn btn-primary" onclick="acceptCapturedPhoto()" style="flex:1;background:var(--success);border:none;color:#fff;font-weight:600;padding:0.6rem;">✅ Use This Photo</button>
+                    <button class="btn btn-secondary" onclick="retakePhoto()" style="flex:1;padding:0.6rem;">🔄 Retake Photo</button>
                 </div>
             </div>
 
@@ -958,6 +957,7 @@
 
         function resetFormState() {
             isUpdateMode = false; lastEnteredUsername = "";
+            setDisplay('photo-confirm-card', 'none');
             gid('action-username').value = '';
             gid('action-password').value = '';
             setDisplay('group-password', 'none');
@@ -1347,15 +1347,27 @@
             photoPreview.src = currentImageBase64;
             stopCamera();
 
-            // Display confirmation overlay asking user if they want to use or retake
-            const confirmOverlay = gid('photo-confirm-overlay');
-            const confirmPreview = gid('confirm-photo-preview');
-            if (confirmPreview) {
-                confirmPreview.src = currentImageBase64;
-            }
-            if (confirmOverlay) {
-                confirmOverlay.style.display = 'flex';
-            }
+            // Display captured image in photoPreview and ask confirmation below it
+            setDisplay('photo-confirm-card', 'flex');
+            setDisplay('action-form-container', 'none');
+        }
+
+        function acceptCapturedPhoto() {
+            setDisplay('photo-confirm-card', 'none');
+            setDisplay('action-form-container', 'flex');
+            clientLog("Captured face photo confirmed by user.", "success");
+            validateActionButtons();
+            updateCaptureUI();
+        }
+
+        function retakePhoto() {
+            setDisplay('photo-confirm-card', 'none');
+            setDisplay('action-form-container', 'none');
+            currentImageBase64 = null;
+            lastCaptureFaceConfirmed = false;
+            if (!isUpdateMode) { resetFormState(); } else { gid('action-password').value = ''; }
+            stopCamera();
+            toggleCamera();
         }
 
         function startFaceWatch() {
@@ -1368,10 +1380,16 @@
 
         function updateCaptureUI() {
             const formContainer = gid('action-form-container');
+            const confirmCard = gid('photo-confirm-card');
             if (selectedSource === 'webcam') {
                 if (currentImageBase64) {
                     webcam.style.display = 'none'; photoPreview.style.display = 'block';
-                    placeholder.style.display = 'none'; formContainer.style.display = 'flex';
+                    placeholder.style.display = 'none';
+                    if (confirmCard && confirmCard.style.display !== 'none') {
+                        formContainer.style.display = 'none';
+                    } else {
+                        formContainer.style.display = 'flex';
+                    }
                     if (isUpdateMode) {
                         gid('action-username').value = lastEnteredUsername;
                         setDisplay('group-password', 'flex');
