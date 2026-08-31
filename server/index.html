@@ -978,6 +978,7 @@
 
         let landmarksReady = false;
         let blinkState = "IDLE"; // "IDLE", "EYES_OPEN", "EYES_CLOSED"
+        let maxOpenEar = 0.22;
         let faceAlignedHoldFrames = 0;
 
         async function loadFaceModels() {
@@ -988,8 +989,14 @@
                     await faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL_URL);
                     landmarksReady = true;
                     clientLog("Landmark 68-point model loaded — Blink-to-capture active!", "success");
-                } catch (e) {
-                    clientLog("Landmark model offline. Alignment auto-hold fallback active.", "info");
+                } catch (e1) {
+                    try {
+                        await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+                        landmarksReady = true;
+                        clientLog("Landmark 68-point full model loaded — Blink-to-capture active!", "success");
+                    } catch (e2) {
+                        clientLog("Landmark model offline. Alignment auto-hold fallback active.", "info");
+                    }
                 }
                 modelsReady = true;
                 clientLog("Face detection models ready.", "success");
@@ -999,14 +1006,25 @@
         }
 
         function computeEAR(eyePoints) {
-            if (!eyePoints || eyePoints.length < 6) return 0.3;
+            if (!eyePoints || eyePoints.length < 6) return 0.25;
             const p1 = eyePoints[0], p2 = eyePoints[1], p3 = eyePoints[2];
             const p4 = eyePoints[3], p5 = eyePoints[4], p6 = eyePoints[5];
             const v1 = Math.hypot(p2.x - p6.x, p2.y - p6.y);
             const v2 = Math.hypot(p3.x - p5.x, p3.y - p5.y);
             const h = Math.hypot(p1.x - p4.x, p1.y - p4.y);
-            if (h === 0) return 0.3;
+            if (h === 0) return 0.25;
             return (v1 + v2) / (2.0 * h);
+        }
+
+        function drawEyeLandmarks(ctx, leftEye, rightEye) {
+            ctx.save();
+            ctx.fillStyle = '#00f2fe';
+            for (const p of [...leftEye, ...rightEye]) {
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 2.5, 0, 2 * Math.PI);
+                ctx.fill();
+            }
+            ctx.restore();
         }
 
         function showUpdatePrompt() {
@@ -1032,8 +1050,8 @@
                     sum += (data[i] * 0.299 + data[i+1] * 0.587 + data[i+2] * 0.114);
                 }
                 const avgBrightness = sum / (data.length / 4);
-                if (avgBrightness < 35) return { ok: false, brightness: Math.round(avgBrightness), reason: "Lighting Too Dark" };
-                if (avgBrightness > 235) return { ok: false, brightness: Math.round(avgBrightness), reason: "Lighting Too Bright" };
+                if (avgBrightness < 30) return { ok: false, brightness: Math.round(avgBrightness), reason: "Lighting Too Dark" };
+                if (avgBrightness > 240) return { ok: false, brightness: Math.round(avgBrightness), reason: "Lighting Too Bright" };
                 return { ok: true, brightness: Math.round(avgBrightness), reason: "OK" };
             } catch (e) {
                 return { ok: true, brightness: 120, reason: "OK" };
@@ -1053,6 +1071,7 @@
             canvas.style.display = 'block';
             badge.style.display = 'block';
             blinkState = "IDLE";
+            maxOpenEar = 0.22;
             faceAlignedHoldFrames = 0;
 
             faceScanInterval = setInterval(async () => {
@@ -1136,36 +1155,49 @@
                         if (detection.landmarks && landmarksReady) {
                             const leftEye = detection.landmarks.getLeftEye();
                             const rightEye = detection.landmarks.getRightEye();
+                            drawEyeLandmarks(ctx, leftEye, rightEye);
+
                             const ear = (computeEAR(leftEye) + computeEAR(rightEye)) / 2.0;
 
+                            // Dynamic adaptive open-eye baseline
+                            if (ear > maxOpenEar) maxOpenEar = ear;
+
+                            const closeThreshold = Math.min(0.18, maxOpenEar * 0.72);
+                            const reopenThreshold = Math.min(0.19, maxOpenEar * 0.82);
+
                             if (blinkState === "IDLE" || blinkState === "EYES_OPEN") {
-                                if (ear >= 0.21) {
+                                if (ear <= closeThreshold) {
+                                    blinkState = "EYES_CLOSED";
+                                    badge.textContent = `[Stage 6/8] ✨ Blink Detected! (EAR: ${ear.toFixed(2)}) Opening eyes...`;
+                                    badge.style.background = 'rgba(139,92,246,.3)';
+                                    badge.style.border = '1px solid rgba(139,92,246,.7)';
+                                    badge.style.color = '#a78bfa';
+                                    if (textSpan) textSpan.textContent = 'Opening eyes...';
+                                } else {
                                     blinkState = "EYES_OPEN";
-                                    badge.textContent = '[Stage 6/8] 👁️ Quality OK! BLINK YOUR EYES to capture';
+                                    badge.textContent = `[Stage 6/8] 👁️ Quality OK! (EAR: ${ear.toFixed(2)}) BLINK YOUR EYES to capture`;
                                     badge.style.background = 'rgba(16,185,129,.2)';
                                     badge.style.border = '1px solid rgba(16,185,129,.6)';
                                     badge.style.color = '#10b981';
                                     if (textSpan) textSpan.textContent = 'Blink your eyes to capture...';
-                                } else if (ear < 0.19) {
-                                    blinkState = "EYES_CLOSED";
-                                    badge.textContent = '[Stage 6/8] ✨ Blink Detected! Re-opening eyes...';
-                                    badge.style.background = 'rgba(139,92,246,.25)';
-                                    badge.style.border = '1px solid rgba(139,92,246,.6)';
-                                    badge.style.color = '#a78bfa';
-                                    if (textSpan) textSpan.textContent = 'Opening eyes...';
                                 }
                             } else if (blinkState === "EYES_CLOSED") {
-                                if (ear >= 0.20) {
+                                if (ear >= reopenThreshold) {
                                     // Stage 7: Automatic Capture
-                                    badge.textContent = '[Stage 7/8] 📸 Liveness Passed! Capturing snapshot...';
-                                    badge.style.background = 'rgba(16,185,129,.3)';
-                                    badge.style.border = '1px solid rgba(16,185,129,.8)';
+                                    badge.textContent = '[Stage 7/8] 📸 Liveness Verified! Capturing snapshot...';
+                                    badge.style.background = 'rgba(16,185,129,.35)';
+                                    badge.style.border = '1px solid rgba(16,185,129,.9)';
                                     badge.style.color = '#10b981';
                                     if (textSpan) textSpan.textContent = 'Liveness verified! Capturing...';
                                     stopFaceScan();
-                                    clientLog("Stage 1-6 Complete: Face Detected, Aligned, Quality OK, Liveness Verified (Blink Recorded).", "success");
+                                    clientLog(`Stage 1-6 Complete: Blink Verified (EAR Drop -> ${ear.toFixed(2)}).`, "success");
                                     await captureSnapshot();
                                     return;
+                                } else {
+                                    badge.textContent = `[Stage 6/8] ✨ Blink Recorded (EAR: ${ear.toFixed(2)}). Re-open eyes...`;
+                                    badge.style.background = 'rgba(139,92,246,.25)';
+                                    badge.style.border = '1px solid rgba(139,92,246,.6)';
+                                    badge.style.color = '#a78bfa';
                                 }
                             }
                         } else {
