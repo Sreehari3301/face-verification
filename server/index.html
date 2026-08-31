@@ -1058,8 +1058,10 @@
             }
         }
 
-        let faceScanInterval = null;
+        let faceScanActive = false;
+        let isProcessingFrame = false;
         let faceScanPulse = 0;
+        let blinkTriggered = false;
 
         async function startFaceScan() {
             const canvas = gid('face-scan-canvas');
@@ -1071,39 +1073,47 @@
             canvas.style.display = 'block';
             badge.style.display = 'block';
             blinkState = "IDLE";
+            blinkTriggered = false;
             maxOpenEar = 0.22;
             faceAlignedHoldFrames = 0;
+            faceScanActive = true;
 
-            faceScanInterval = setInterval(async () => {
-                if (!stream) { stopFaceScan(); return; }
-                const ctx = canvas.getContext('2d');
-                ctx.clearRect(0, 0, canvas.width, canvas.height);
-                faceScanPulse = (faceScanPulse + 1) % 20;
-                const pulse = 0.55 + Math.sin(faceScanPulse / 20 * Math.PI * 2) * 0.25;
-
-                const rx = canvas.width * 0.23;
-                const ry = canvas.height * 0.33;
-                const targetCx = canvas.width / 2;
-                const targetCy = canvas.height / 2 - canvas.height * 0.02;
-
-                if (!modelsReady) {
-                    drawAlignmentOval(ctx, canvas, targetCx, targetCy, rx, ry, false, pulse);
-                    badge.textContent = '[Stage 1/8] ⏳ Loading Detection & Landmark Models...';
-                    badge.style.background = 'rgba(99,102,241,.12)';
-                    badge.style.border = '1px solid rgba(99,102,241,.3)';
-                    badge.style.color = 'var(--accent-primary)';
-                    if (textSpan) textSpan.textContent = 'Loading models...';
+            const scanLoop = async () => {
+                if (!stream || !faceScanActive) return;
+                if (isProcessingFrame) {
+                    setTimeout(scanLoop, 30);
                     return;
                 }
+                isProcessingFrame = true;
 
                 try {
+                    const ctx = canvas.getContext('2d');
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    faceScanPulse = (faceScanPulse + 1) % 20;
+                    const pulse = 0.55 + Math.sin(faceScanPulse / 20 * Math.PI * 2) * 0.25;
+
+                    const rx = canvas.width * 0.23;
+                    const ry = canvas.height * 0.33;
+                    const targetCx = canvas.width / 2;
+                    const targetCy = canvas.height / 2 - canvas.height * 0.02;
+
+                    if (!modelsReady) {
+                        drawAlignmentOval(ctx, canvas, targetCx, targetCy, rx, ry, false, pulse);
+                        badge.textContent = '[Stage 1/8] ⏳ Loading Detection & Landmark Models...';
+                        badge.style.background = 'rgba(99,102,241,.12)';
+                        badge.style.border = '1px solid rgba(99,102,241,.3)';
+                        badge.style.color = 'var(--accent-primary)';
+                        if (textSpan) textSpan.textContent = 'Loading models...';
+                        return;
+                    }
+
                     const tmp = document.createElement('canvas');
                     tmp.width = webcam.videoWidth || 400; tmp.height = webcam.videoHeight || 300;
                     const tctx = tmp.getContext('2d');
                     tctx.translate(tmp.width, 0); tctx.scale(-1, 1);
                     tctx.drawImage(webcam, 0, 0, tmp.width, tmp.height);
 
-                    // Stage 2: Face Detection
+                    // Stage 2: Face Detection & Landmarks
                     let detection = null;
                     if (landmarksReady) {
                         try {
@@ -1120,7 +1130,7 @@
                         const faceCx = b.x + b.width / 2;
                         const faceCy = b.y + b.height / 2;
 
-                        // Stage 3: Face Alignment
+                        // Stage 3: Face Alignment Check
                         const dx = (faceCx - targetCx) / rx;
                         const dy = (faceCy - targetCy) / ry;
                         const distNorm = (dx * dx) + (dy * dy);
@@ -1130,6 +1140,7 @@
 
                         if (!isAligned) {
                             blinkState = "IDLE";
+                            blinkTriggered = false;
                             faceAlignedHoldFrames = 0;
                             badge.textContent = '[Stage 3/8] 🎯 Center your face inside the oval frame';
                             badge.style.background = 'rgba(245,158,11,.15)';
@@ -1143,6 +1154,7 @@
                         const quality = checkFaceQuality(tctx, b);
                         if (!quality.ok) {
                             blinkState = "IDLE";
+                            blinkTriggered = false;
                             badge.textContent = `[Stage 4/8] ☀️ Quality Check: ${quality.reason}`;
                             badge.style.background = 'rgba(239,68,68,.18)';
                             badge.style.border = '1px solid rgba(239,68,68,.4)';
@@ -1159,20 +1171,31 @@
 
                             const ear = (computeEAR(leftEye) + computeEAR(rightEye)) / 2.0;
 
-                            // Dynamic adaptive open-eye baseline
                             if (ear > maxOpenEar) maxOpenEar = ear;
 
-                            const closeThreshold = Math.min(0.18, maxOpenEar * 0.72);
-                            const reopenThreshold = Math.min(0.19, maxOpenEar * 0.82);
+                            const closeThreshold = Math.min(0.19, maxOpenEar * 0.75);
+                            const reopenThreshold = Math.min(0.18, maxOpenEar * 0.80);
 
-                            if (blinkState === "IDLE" || blinkState === "EYES_OPEN") {
-                                if (ear <= closeThreshold) {
-                                    blinkState = "EYES_CLOSED";
-                                    badge.textContent = `[Stage 6/8] ✨ Blink Detected! (EAR: ${ear.toFixed(2)}) Opening eyes...`;
-                                    badge.style.background = 'rgba(139,92,246,.3)';
-                                    badge.style.border = '1px solid rgba(139,92,246,.7)';
-                                    badge.style.color = '#a78bfa';
-                                    if (textSpan) textSpan.textContent = 'Opening eyes...';
+                            if (ear <= closeThreshold) {
+                                blinkTriggered = true;
+                                blinkState = "EYES_CLOSED";
+                                badge.textContent = `[Stage 6/8] ✨ Blink Recorded! (EAR: ${ear.toFixed(2)}) Re-open eyes...`;
+                                badge.style.background = 'rgba(139,92,246,.3)';
+                                badge.style.border = '1px solid rgba(139,92,246,.7)';
+                                badge.style.color = '#a78bfa';
+                                if (textSpan) textSpan.textContent = 'Re-open eyes...';
+                            } else {
+                                if (blinkTriggered && ear >= reopenThreshold) {
+                                    // Stage 7: Automatic Capture
+                                    badge.textContent = '[Stage 7/8] 📸 Blink Liveness Verified! Capturing...';
+                                    badge.style.background = 'rgba(16,185,129,.35)';
+                                    badge.style.border = '1px solid rgba(16,185,129,.9)';
+                                    badge.style.color = '#10b981';
+                                    if (textSpan) textSpan.textContent = 'Liveness verified! Capturing...';
+                                    stopFaceScan();
+                                    clientLog(`Stage 1-6 Complete: Blink Verified (EAR: ${ear.toFixed(2)}).`, "success");
+                                    await captureSnapshot();
+                                    return;
                                 } else {
                                     blinkState = "EYES_OPEN";
                                     badge.textContent = `[Stage 6/8] 👁️ Quality OK! (EAR: ${ear.toFixed(2)}) BLINK YOUR EYES to capture`;
@@ -1181,28 +1204,10 @@
                                     badge.style.color = '#10b981';
                                     if (textSpan) textSpan.textContent = 'Blink your eyes to capture...';
                                 }
-                            } else if (blinkState === "EYES_CLOSED") {
-                                if (ear >= reopenThreshold) {
-                                    // Stage 7: Automatic Capture
-                                    badge.textContent = '[Stage 7/8] 📸 Liveness Verified! Capturing snapshot...';
-                                    badge.style.background = 'rgba(16,185,129,.35)';
-                                    badge.style.border = '1px solid rgba(16,185,129,.9)';
-                                    badge.style.color = '#10b981';
-                                    if (textSpan) textSpan.textContent = 'Liveness verified! Capturing...';
-                                    stopFaceScan();
-                                    clientLog(`Stage 1-6 Complete: Blink Verified (EAR Drop -> ${ear.toFixed(2)}).`, "success");
-                                    await captureSnapshot();
-                                    return;
-                                } else {
-                                    badge.textContent = `[Stage 6/8] ✨ Blink Recorded (EAR: ${ear.toFixed(2)}). Re-open eyes...`;
-                                    badge.style.background = 'rgba(139,92,246,.25)';
-                                    badge.style.border = '1px solid rgba(139,92,246,.6)';
-                                    badge.style.color = '#a78bfa';
-                                }
                             }
                         } else {
                             faceAlignedHoldFrames++;
-                            if (faceAlignedHoldFrames >= 6) {
+                            if (faceAlignedHoldFrames >= 10) {
                                 badge.textContent = '[Stage 7/8] 📸 Aligned & Quality OK! Capturing...';
                                 badge.style.background = 'rgba(16,185,129,.25)';
                                 badge.style.border = '1px solid rgba(16,185,129,.6)';
@@ -1221,6 +1226,7 @@
                         }
                     } else {
                         blinkState = "IDLE";
+                        blinkTriggered = false;
                         faceAlignedHoldFrames = 0;
                         drawAlignmentOval(ctx, canvas, targetCx, targetCy, rx, ry, false, pulse);
                         badge.textContent = '[Stage 2/8] 🔍 Searching for face... Position face in camera';
@@ -1231,8 +1237,15 @@
                     }
                 } catch (e) {
                     drawAlignmentOval(ctx, canvas, targetCx, targetCy, rx, ry, false, pulse);
+                } finally {
+                    isProcessingFrame = false;
+                    if (stream && faceScanActive) {
+                        setTimeout(scanLoop, 30);
+                    }
                 }
-            }, 250);
+            };
+
+            scanLoop();
         }
 
         function drawAlignmentOval(ctx, canvas, cx, cy, rx, ry, isAligned, pulse) {
@@ -1257,8 +1270,10 @@
         }
 
         function stopFaceScan() {
-            clearInterval(faceScanInterval); faceScanInterval = null;
+            faceScanActive = false;
+            isProcessingFrame = false;
             blinkState = "IDLE";
+            blinkTriggered = false;
             faceAlignedHoldFrames = 0;
             const canvas = gid('face-scan-canvas'), badge = gid('face-badge');
             if (canvas) { canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height); canvas.style.display = 'none'; }
