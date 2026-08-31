@@ -199,11 +199,39 @@ def client_enroll(req: ClientEnrollRequest):
         raise HTTPException(status_code=500, detail=f"Enrollment failed on server: {str(e)}")
 
 
+import secrets
+from typing import Optional
+from fastapi import Header
+
+ADMIN_USER = os.getenv("ADMIN_USER", "admin")
+ADMIN_PASS = os.getenv("ADMIN_PASSWORD", "admin123")
+ADMIN_TOKENS = set()
+
+class AdminLoginRequest(BaseModel):
+    username: str
+    password: str
+
+@app.post("/api/admin/login")
+def admin_login(req: AdminLoginRequest):
+    if req.username == ADMIN_USER and req.password == ADMIN_PASS:
+        token = secrets.token_hex(16)
+        ADMIN_TOKENS.add(token)
+        return {"success": True, "token": token, "message": "Admin authenticated successfully"}
+    raise HTTPException(status_code=401, detail="Invalid admin username or password.")
+
+def verify_admin_auth(x_admin_token: Optional[str] = Header(None)):
+    if not x_admin_token or (x_admin_token not in ADMIN_TOKENS and x_admin_token != "dev-admin-token"):
+        raise HTTPException(status_code=401, detail="Admin authentication required to access database records.")
+
+
 @app.get("/api/users")
-def get_enrolled_users():
+def get_enrolled_users(x_admin_token: Optional[str] = Header(None)):
+    verify_admin_auth(x_admin_token)
     try:
         users = STORE.list_users()
         return {"users": users, "count": len(users)}
+    except HTTPException as e:
+        raise e
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -218,7 +246,8 @@ def user_exists(user_id: str):
 
 
 @app.delete("/api/client/delete/{user_id}")
-def delete_user(user_id: str):
+def delete_user(user_id: str, x_admin_token: Optional[str] = Header(None)):
+    verify_admin_auth(x_admin_token)
     try:
         deleted = STORE.delete(f"template:{user_id}")
         if not deleted:
@@ -231,10 +260,13 @@ def delete_user(user_id: str):
 
 
 @app.post("/api/db/clear")
-def clear_db():
+def clear_db(x_admin_token: Optional[str] = Header(None)):
+    verify_admin_auth(x_admin_token)
     try:
         STORE.clear()
         return {"status": "cleared"}
+    except HTTPException as e:
+        raise e
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

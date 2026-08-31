@@ -657,11 +657,46 @@
             <h1>Zero-Trust Biometrics</h1>
             <p>Privacy-Preserving Facial Verification via Additive Homomorphic Encryption</p>
         </div>
-        <div class="server-badge">
-            <span class="badge-dot" id="server-status-dot"></span>
-            <span id="server-status-text">Connecting...</span>
+        <div style="display:flex;gap:0.75rem;align-items:center;">
+            <div id="admin-badge-unauth">
+                <button class="btn btn-secondary" onclick="toggleAdminLoginModal(true)" style="padding:0.4rem 0.85rem;font-size:0.78rem;cursor:pointer;">🔒 Admin Login</button>
+            </div>
+            <div id="admin-badge-auth" style="display:none;align-items:center;gap:0.5rem;background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.5);padding:0.3rem 0.75rem;border-radius:20px;font-size:0.78rem;color:#10b981;font-weight:600;">
+                <span>🛡️ Admin Session Active</span>
+                <button class="btn btn-secondary" onclick="logoutAdmin()" style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;cursor:pointer;">Lock</button>
+            </div>
+            <div class="server-badge">
+                <span class="badge-dot" id="server-status-dot"></span>
+                <span id="server-status-text">Connecting...</span>
+            </div>
         </div>
     </header>
+
+    <!-- Admin Authentication Modal -->
+    <div id="admin-modal-overlay" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);backdrop-filter:blur(8px);z-index:999;align-items:center;justify-content:center;">
+        <div style="background:rgba(20,22,32,0.95);border:1px solid var(--border-color);border-radius:20px;padding:1.5rem 2rem;width:90%;max-width:380px;box-shadow:0 12px 40px rgba(0,0,0,0.6);">
+            <div style="font-size:1.1rem;font-weight:700;color:var(--text-primary);margin-bottom:0.25rem;">🔐 Admin Authentication</div>
+            <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:1.25rem;">Login as Admin to access Client/Server logs & stored database records.</p>
+            
+            <div class="input-group" style="margin-bottom:0.85rem;">
+                <label for="admin-user-input" style="font-size:0.8rem;">Admin Username</label>
+                <input type="text" id="admin-user-input" placeholder="admin" value="admin">
+            </div>
+            <div class="input-group" style="margin-bottom:1.25rem;">
+                <label for="admin-pass-input" style="font-size:0.8rem;">Admin Password</label>
+                <input type="password" id="admin-pass-input" placeholder="admin123" value="admin123">
+            </div>
+
+            <div style="font-size:0.72rem;color:var(--text-secondary);margin-bottom:1rem;background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.25);padding:0.5rem;border-radius:8px;">
+                💡 Default dev credentials: <strong>admin</strong> / <strong>admin123</strong>
+            </div>
+
+            <div style="display:flex;gap:0.75rem;">
+                <button class="btn btn-primary" onclick="loginAdmin()" style="flex:1;">🔓 Authenticate</button>
+                <button class="btn btn-secondary" onclick="toggleAdminLoginModal(false)" style="flex:1;">Cancel</button>
+            </div>
+        </div>
+    </div>
 
     <main>
         <div class="panel">
@@ -1499,11 +1534,84 @@
             } catch (err) { clientLog("Failed to generate keys from server.", "danger"); }
         }
 
+        let adminToken = sessionStorage.getItem('adminToken') || null;
+
+        function toggleAdminLoginModal(show) {
+            const modal = gid('admin-modal-overlay');
+            if (modal) modal.style.display = show ? 'flex' : 'none';
+        }
+
+        async function loginAdmin() {
+            const username = gid('admin-user-input').value.trim();
+            const password = gid('admin-pass-input').value;
+            if (!username || !password) { alert("Please enter both admin username and password."); return; }
+            try {
+                const res = await fetch(`${serverUrl}/api/admin/login`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                const data = await res.json();
+                if (res.ok && data.success) {
+                    adminToken = data.token;
+                    sessionStorage.setItem('adminToken', adminToken);
+                    toggleAdminLoginModal(false);
+                    updateAdminUIState();
+                    clientLog("Admin authentication successful. Terminal logs & DB access unlocked.", "success");
+                    await refreshDatabaseView();
+                } else {
+                    alert(data.detail || "Invalid admin username or password.");
+                }
+            } catch (e) {
+                alert("Failed to connect to server for admin authentication.");
+            }
+        }
+
+        function logoutAdmin() {
+            adminToken = null;
+            sessionStorage.removeItem('adminToken');
+            updateAdminUIState();
+            clientLog("Admin session locked.", "info");
+            refreshDatabaseView();
+        }
+
+        function updateAdminUIState() {
+            const isAuth = adminToken !== null;
+            setDisplay('admin-badge-unauth', isAuth ? 'none' : 'block');
+            setDisplay('admin-badge-auth', isAuth ? 'flex' : 'none');
+
+            // Terminal log protection
+            const termLogs = document.querySelectorAll('.terminal-container');
+            termLogs.forEach(el => {
+                if (!isAuth) {
+                    el.style.filter = 'blur(4px)';
+                    el.style.pointerEvents = 'none';
+                    el.style.opacity = '0.4';
+                } else {
+                    el.style.filter = 'none';
+                    el.style.pointerEvents = 'auto';
+                    el.style.opacity = '1';
+                }
+            });
+        }
+
         async function deleteUserTemplate(userId) {
+            if (!adminToken) {
+                alert("Admin login required to delete database records.");
+                toggleAdminLoginModal(true);
+                return;
+            }
             if (!confirm(`Are you sure you want to delete the biometric template for user '${userId}'?`)) return;
             try {
-                const res = await fetch(`${serverUrl}/api/client/delete/${userId}`, { method: 'DELETE' });
-                if (!res.ok) { const err = await res.json(); alert(err.detail || "Failed to delete user."); return; }
+                const res = await fetch(`${serverUrl}/api/client/delete/${userId}`, {
+                    method: 'DELETE',
+                    headers: { 'X-Admin-Token': adminToken }
+                });
+                if (!res.ok) {
+                    const err = await res.json();
+                    alert(err.detail || "Failed to delete user.");
+                    return;
+                }
                 clientLog(`Deleted biometric template for user '${userId}'.`, "info");
                 await refreshDatabaseView();
             } catch (e) {
@@ -1512,20 +1620,38 @@
         }
 
         async function refreshDatabaseView() {
+            updateAdminUIState();
+            const tbody = gid('db-body');
+            if (!tbody) return;
+
+            if (!adminToken) {
+                tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--text-secondary);padding:2rem;">
+                    🔒 <strong>Admin Authentication Required</strong><br>
+                    <span style="font-size:0.8rem;color:var(--text-secondary);">Client/Server logs & enrolled user templates are restricted to administrators.</span><br>
+                    <button class="btn btn-secondary" style="margin-top:0.75rem;font-size:0.8rem;cursor:pointer;" onclick="toggleAdminLoginModal(true)">🔓 Login as Admin</button>
+                </td></tr>`;
+                gid('db-count').textContent = '0 (Locked)';
+                return;
+            }
+
             try {
-                const healthData = await fetch(`${serverUrl}/health`).then(r => r.json());
-                const usersData = await fetch(`${serverUrl}/api/users`).then(r => r.json()).catch(() => ({ users: [] }));
-                
+                const healthData = await fetch(`${serverUrl}/health`).then(r => r.json()).catch(() => ({ enrolled_users: 0 }));
+                const usersData = await fetch(`${serverUrl}/api/users`, {
+                    headers: { 'X-Admin-Token': adminToken }
+                }).then(r => {
+                    if (r.status === 401) { logoutAdmin(); throw new Error("Unauthorized"); }
+                    return r.json();
+                });
+
                 const users = usersData.users || [];
-                const count = Math.max(users.length, healthData.enrolled_users || 0);
+                const count = usersData.count || users.length;
                 gid('db-count').textContent = count;
-                const tbody = gid('db-body');
-                
-                if (count === 0 && users.length === 0) {
-                    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--text-secondary);padding:2rem;">No enrolled templates in this database session.</td></tr>`;
+
+                if (users.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--text-secondary);padding:2rem;">No enrolled templates in database.</td></tr>`;
                     return;
                 }
-                
+
                 let rowsHtml = '';
                 for (const u of users) {
                     rowsHtml += `<tr>
@@ -1537,8 +1663,12 @@
                         </td>
                     </tr>`;
                 }
-                tbody.innerHTML = rowsHtml || `<tr><td colspan="4" style="text-align:center;color:var(--text-secondary);padding:2rem;">Enrolled count: ${count} template(s) stored.</td></tr>`;
-            } catch (e) { /* Ignore */ }
+                tbody.innerHTML = rowsHtml;
+            } catch (e) {
+                if (e.message !== "Unauthorized") {
+                    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--danger);padding:1.5rem;">Error reading enrolled database: ${e.message}</td></tr>`;
+                }
+            }
         }
 
         function getDeterministicEmbedding(seedStr) {
