@@ -734,6 +734,16 @@
                         <span id="countdown-text">Aligning Face...</span>
                     </div>
                 </div>
+                <!-- Photo Confirmation Overlay -->
+                <div id="photo-confirm-overlay"
+                    style="display:none;position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(10,11,16,0.92);backdrop-filter:blur(10px);z-index:20;flex-direction:column;align-items:center;justify-content:center;padding:1rem;text-align:center;">
+                    <div style="font-size:1.1rem;font-weight:700;color:var(--text-primary);margin-bottom:0.25rem;">📸 Face Photo Captured</div>
+                    <p style="font-size:0.85rem;color:var(--text-secondary);margin-bottom:1rem;">Do you want to use this photo or retake?</p>
+                    <div style="display:flex;gap:0.75rem;">
+                        <button class="btn btn-primary" onclick="acceptCapturedPhoto()" style="padding:0.55rem 1.25rem;background:var(--success);border:none;color:#fff;font-weight:600;cursor:pointer;">✅ Use This Photo</button>
+                        <button class="btn btn-secondary" onclick="retakePhoto()" style="padding:0.55rem 1.25rem;cursor:pointer;">🔄 Retake Photo</button>
+                    </div>
+                </div>
             </div>
 
             <div class="capture-controls" style="display:none !important;">
@@ -1157,63 +1167,29 @@
                             return;
                         }
 
-                        // Stage 5 & 6: Liveness & Blink Detection
-                        if (detection.landmarks && landmarksReady) {
-                            const leftEye = detection.landmarks.getLeftEye();
-                            const rightEye = detection.landmarks.getRightEye();
-                            drawEyeLandmarks(ctx, leftEye, rightEye);
-
-                            const ear = (computeEAR(leftEye) + computeEAR(rightEye)) / 2.0;
-
-                            if (ear <= 0.17) {
-                                eyesWereClosed = true;
-                                badge.textContent = `[Stage 6/8] ✨ Blink Detected! (EAR: ${ear.toFixed(2)}) Opening eyes...`;
-                                badge.style.background = 'rgba(139,92,246,.3)';
-                                badge.style.border = '1px solid rgba(139,92,246,.7)';
-                                badge.style.color = '#a78bfa';
-                                if (textSpan) textSpan.textContent = 'Opening eyes...';
-                            } else if (eyesWereClosed && ear >= 0.18) {
-                                // Stage 7: Automatic Capture
-                                badge.textContent = '[Stage 7/8] 📸 Blink Liveness Verified! Capturing...';
-                                badge.style.background = 'rgba(16,185,129,.35)';
-                                badge.style.border = '1px solid rgba(16,185,129,.9)';
-                                badge.style.color = '#10b981';
-                                if (textSpan) textSpan.textContent = 'Liveness verified! Capturing...';
-                                stopFaceScan();
-                                clientLog(`Stage 1-6 Complete: Verified Blink (EAR: ${ear.toFixed(2)}).`, "success");
-                                await captureSnapshot();
-                                return;
-                            } else {
-                                badge.textContent = `[Stage 6/8] 👁️ Quality OK! (EAR: ${ear.toFixed(2)}) BLINK YOUR EYES to capture`;
-                                badge.style.background = 'rgba(16,185,129,.2)';
-                                badge.style.border = '1px solid rgba(16,185,129,.6)';
-                                badge.style.color = '#10b981';
-                                if (textSpan) textSpan.textContent = 'Blink your eyes to capture...';
-                            }
+                        // Stage 5: Alignment Hold & Auto-Capture
+                        faceAlignedHoldFrames++;
+                        if (faceAlignedHoldFrames >= 3) {
+                            badge.textContent = '✓ Face Aligned & Quality OK! Capturing...';
+                            badge.style.background = 'rgba(16,185,129,.3)';
+                            badge.style.border = '1px solid rgba(16,185,129,.8)';
+                            badge.style.color = '#10b981';
+                            if (textSpan) textSpan.textContent = 'Capturing photo...';
+                            stopFaceScan();
+                            clientLog("Face aligned & quality verified — Auto-capturing photo...", "success");
+                            await captureSnapshot();
+                            return;
                         } else {
-                            faceAlignedHoldFrames++;
-                            if (faceAlignedHoldFrames >= 8) {
-                                badge.textContent = '[Stage 7/8] 📸 Aligned & Quality OK! Capturing...';
-                                badge.style.background = 'rgba(16,185,129,.25)';
-                                badge.style.border = '1px solid rgba(16,185,129,.6)';
-                                badge.style.color = '#10b981';
-                                if (textSpan) textSpan.textContent = 'Capturing...';
-                                stopFaceScan();
-                                await captureSnapshot();
-                                return;
-                            } else {
-                                badge.textContent = '[Stage 5/8] ✓ Quality OK — Hold still...';
-                                badge.style.background = 'rgba(16,185,129,.15)';
-                                badge.style.border = '1px solid rgba(16,185,129,.4)';
-                                badge.style.color = '#10b981';
-                                if (textSpan) textSpan.textContent = 'Hold still...';
-                            }
+                            badge.textContent = '🎯 Face Aligned! Hold still to capture...';
+                            badge.style.background = 'rgba(16,185,129,.2)';
+                            badge.style.border = '1px solid rgba(16,185,129,.6)';
+                            badge.style.color = '#10b981';
+                            if (textSpan) textSpan.textContent = 'Hold still...';
                         }
                     } else {
-                        eyesWereClosed = false;
                         faceAlignedHoldFrames = 0;
                         drawAlignmentOval(ctx, canvas, targetCx, targetCy, rx, ry, false, pulse);
-                        badge.textContent = '[Stage 2/8] 🔍 Searching for face... Position face in camera';
+                        badge.textContent = '🔍 Searching for face... Position face in camera';
                         badge.style.background = 'rgba(245,158,11,.12)';
                         badge.style.border = '1px solid rgba(245,158,11,.35)';
                         badge.style.color = '#f59e0b';
@@ -1256,12 +1232,125 @@
         function stopFaceScan() {
             faceScanActive = false;
             isProcessingFrame = false;
-            blinkState = "IDLE";
-            blinkTriggered = false;
             faceAlignedHoldFrames = 0;
             const canvas = gid('face-scan-canvas'), badge = gid('face-badge');
             if (canvas) { canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height); canvas.style.display = 'none'; }
             if (badge) badge.style.display = 'none';
+        }
+
+        function acceptCapturedPhoto() {
+            const confirmOverlay = gid('photo-confirm-overlay');
+            if (confirmOverlay) confirmOverlay.style.display = 'none';
+            clientLog("Captured face photo accepted by user.", "success");
+            validateActionButtons();
+            updateCaptureUI();
+        }
+
+        function retakePhoto() {
+            const confirmOverlay = gid('photo-confirm-overlay');
+            if (confirmOverlay) confirmOverlay.style.display = 'none';
+            currentImageBase64 = null;
+            lastCaptureFaceConfirmed = false;
+            if (!isUpdateMode) { resetFormState(); } else { gid('action-password').value = ''; }
+            setDisplay('action-form-container', 'none');
+            stopCamera();
+            toggleCamera();
+        }
+
+        async function toggleCamera() {
+            if (stream) { stopCamera(); return; }
+            if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                const isFile = window.location.protocol === "file:";
+                const reason = isFile
+                    ? `You're opening this file directly (${window.location.href}). Browsers block camera access for file:// pages.`
+                    : `This page is served over an insecure context (${window.location.protocol}//${window.location.host}). Camera requires HTTPS or localhost.`;
+                const fix = isFile
+                    ? "Fix: run `python -m http.server 8080` and open http://localhost:8080/"
+                    : "Fix: access via https:// or http://localhost.";
+                clientLog(`Camera unavailable: ${reason} ${fix}`, "danger");
+                alert(`Camera unavailable.\n\n${reason}\n\n${fix}\n\nYou can still use a preset face avatar instead.`);
+                return;
+            }
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ video: { width: 400, height: 300 } });
+                webcam.srcObject = stream; btnCamera.textContent = 'Stop Camera'; btnSnap.disabled = false;
+                clientLog("Webcam stream started.");
+                if (!modelsReady) {
+                    clientLog("Face detection models still loading -- capture will be enabled once they're ready.", "info");
+                }
+                startFaceWatch();
+                updateCaptureUI();
+            } catch (err) {
+                clientLog(`Webcam access denied: ${err.name} - ${err.message}`, "danger");
+                alert(`Unable to access webcam (${err.name}). Allow camera access or select a preset face avatar.`);
+            }
+        }
+
+        function stopCamera() {
+            if (!stream) return;
+            stopFaceScan();
+            const overlay = gid('countdown-overlay');
+            if (overlay) overlay.style.display = 'none';
+            stream.getTracks().forEach(t => t.stop());
+            stream = null; webcam.srcObject = null;
+            btnCamera.textContent = 'Start Camera'; btnSnap.disabled = true;
+            clientLog("Webcam stream stopped.");
+            updateCaptureUI();
+        }
+
+        async function captureSnapshot() {
+            // Draw full mirrored frame to a temp canvas first
+            const full = document.createElement('canvas');
+            full.width = webcam.videoWidth || 400; full.height = webcam.videoHeight || 300;
+            const fctx = full.getContext('2d');
+            fctx.translate(full.width, 0); fctx.scale(-1, 1);
+            fctx.drawImage(webcam, 0, 0, full.width, full.height);
+
+            let cropBox = null;
+            let faceConfirmed = false;
+
+            if (modelsReady) {
+                try {
+                    const detection = await faceapi.detectSingleFace(full, new faceapi.TinyFaceDetectorOptions());
+                    if (detection) {
+                        const b = detection.box;
+                        const pad = Math.max(b.width, b.height) * 0.35;
+                        cropBox = {
+                            x: Math.max(0, b.x - pad),
+                            y: Math.max(0, b.y - pad * 1.2),
+                            w: Math.min(full.width, b.x + b.width + pad) - Math.max(0, b.x - pad),
+                            h: Math.min(full.height, b.y + b.height + pad) - Math.max(0, b.y - pad * 1.2)
+                        };
+                        faceConfirmed = true;
+                        clientLog(`Face detected at (${Math.round(b.x)},${Math.round(b.y)}) — cropping face region.`, "info");
+                    }
+                } catch (e) { /* detection failed, fall through */ }
+            }
+
+            if (!cropBox) {
+                const side = Math.min(full.width, full.height) * 0.72;
+                cropBox = {
+                    x: (full.width - side) / 2,
+                    y: (full.height - side) / 2 - full.height * 0.04,
+                    w: side, h: side
+                };
+            }
+
+            const out = document.createElement('canvas');
+            out.width = 160; out.height = 160;
+            const octx = out.getContext('2d');
+            octx.drawImage(full, cropBox.x, cropBox.y, cropBox.w, cropBox.h, 0, 0, 160, 160);
+
+            currentImageBase64 = out.toDataURL('image/jpeg', 0.95);
+            lastCaptureFaceConfirmed = faceConfirmed;
+            photoPreview.src = currentImageBase64;
+            stopCamera();
+
+            // Display confirmation overlay asking user if they want to use or retake
+            const confirmOverlay = gid('photo-confirm-overlay');
+            if (confirmOverlay) {
+                confirmOverlay.style.display = 'flex';
+            }
         }
 
         function startFaceWatch() {
@@ -1352,121 +1441,6 @@
             if (!password) { alert("Please enter a security PIN."); passwordInput.focus(); return; }
             gid('user-id').value = userId; gid('user-pw').value = password;
             await runEnroll();
-        }
-
-        function retakePhoto() {
-            currentImageBase64 = null;
-            lastCaptureFaceConfirmed = false;
-            if (!isUpdateMode) { resetFormState(); } else { gid('action-password').value = ''; }
-            setDisplay('action-form-container', 'none');
-            toggleCamera();
-        }
-
-        async function toggleCamera() {
-            if (stream) { stopCamera(); return; }
-            if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                const isFile = window.location.protocol === "file:";
-                const reason = isFile
-                    ? `You're opening this file directly (${window.location.href}). Browsers block camera access for file:// pages.`
-                    : `This page is served over an insecure context (${window.location.protocol}//${window.location.host}). Camera requires HTTPS or localhost.`;
-                const fix = isFile
-                    ? "Fix: run `python -m http.server 8080` and open http://localhost:8080/"
-                    : "Fix: access via https:// or http://localhost.";
-                clientLog(`Camera unavailable: ${reason} ${fix}`, "danger");
-                alert(`Camera unavailable.\n\n${reason}\n\n${fix}\n\nYou can still use a preset face avatar instead.`);
-                return;
-            }
-            try {
-                stream = await navigator.mediaDevices.getUserMedia({ video: { width: 400, height: 300 } });
-                webcam.srcObject = stream; btnCamera.textContent = 'Stop Camera'; btnSnap.disabled = false;
-                clientLog("Webcam stream started.");
-                if (!modelsReady) {
-                    clientLog("Face detection models still loading -- capture will be enabled once they're ready.", "info");
-                }
-                startFaceWatch();
-                updateCaptureUI();
-            } catch (err) {
-                clientLog(`Webcam access denied: ${err.name} - ${err.message}`, "danger");
-                alert(`Unable to access webcam (${err.name}). Allow camera access or select a preset face avatar.`);
-            }
-        }
-
-        function stopCamera() {
-            if (!stream) return;
-            stopFaceScan();
-            const overlay = gid('countdown-overlay');
-            if (overlay) overlay.style.display = 'none';
-            stream.getTracks().forEach(t => t.stop());
-            stream = null; webcam.srcObject = null;
-            btnCamera.textContent = 'Start Camera'; btnSnap.disabled = true;
-            clientLog("Webcam stream stopped.");
-            updateCaptureUI();
-        }
-
-        async function captureSnapshot() {
-            // Draw full mirrored frame to a temp canvas first
-            const full = document.createElement('canvas');
-            full.width = webcam.videoWidth || 400; full.height = webcam.videoHeight || 300;
-            const fctx = full.getContext('2d');
-            fctx.translate(full.width, 0); fctx.scale(-1, 1);
-            fctx.drawImage(webcam, 0, 0, full.width, full.height);
-
-            let cropBox = null;
-            let faceConfirmed = false;
-
-            if (modelsReady) {
-                try {
-                    const detection = await faceapi.detectSingleFace(full, new faceapi.TinyFaceDetectorOptions());
-                    if (detection) {
-                        const b = detection.box;
-                        const pad = Math.max(b.width, b.height) * 0.35;
-                        cropBox = {
-                            x: Math.max(0, b.x - pad),
-                            y: Math.max(0, b.y - pad * 1.2),
-                            w: Math.min(full.width, b.x + b.width + pad) - Math.max(0, b.x - pad),
-                            h: Math.min(full.height, b.y + b.height + pad) - Math.max(0, b.y - pad * 1.2)
-                        };
-                        faceConfirmed = true;
-                        clientLog(`Face detected at (${Math.round(b.x)},${Math.round(b.y)}) — cropping to face region.`, "info");
-                    }
-                } catch (e) { /* detection failed, fall through */ }
-            }
-
-            // No confirmed face: still render a preview crop so the user can see
-            // what was captured and retake, but faceConfirmed stays false, and
-            // runEnroll()/runVerify() will refuse to proceed on this capture.
-            // This is the actual fix -- previously this branch would silently
-            // produce a usable image that the pipeline treated the same as a
-            // real face capture.
-            if (!cropBox) {
-                const side = Math.min(full.width, full.height) * 0.72;
-                cropBox = {
-                    x: (full.width - side) / 2,
-                    y: (full.height - side) / 2 - full.height * 0.04,
-                    w: side, h: side
-                };
-                if (!modelsReady) {
-                    clientLog("Face detection models not loaded yet — cannot confirm a face. Capture rejected.", "danger");
-                } else {
-                    clientLog("No face detected in frame — capture rejected. Align your face and try again.", "danger");
-                }
-            }
-
-            const out = document.createElement('canvas');
-            out.width = 160; out.height = 160;
-            const octx = out.getContext('2d');
-            octx.drawImage(full, cropBox.x, cropBox.y, cropBox.w, cropBox.h, 0, 0, 160, 160);
-
-            currentImageBase64 = out.toDataURL('image/jpeg', 0.95);
-            lastCaptureFaceConfirmed = faceConfirmed;
-            photoPreview.src = currentImageBase64;
-            stopCamera();
-            if (faceConfirmed) {
-                clientLog("Face-only snapshot captured and cropped successfully. Face confirmed.", "success");
-            } else {
-                clientLog("Snapshot preview shown, but no face was confirmed. Retake before enrolling/verifying.", "danger");
-            }
-            validateActionButtons(); updateCaptureUI();
         }
 
 
