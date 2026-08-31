@@ -211,6 +211,10 @@ class AdminLoginRequest(BaseModel):
     username: str
     password: str
 
+class ChangeAdminCredsRequest(BaseModel):
+    new_username: str
+    new_password: str
+
 @app.post("/api/admin/login")
 def admin_login(req: AdminLoginRequest):
     if req.username == ADMIN_USER and req.password == ADMIN_PASS:
@@ -218,6 +222,16 @@ def admin_login(req: AdminLoginRequest):
         ADMIN_TOKENS.add(token)
         return {"success": True, "token": token, "message": "Admin authenticated successfully"}
     raise HTTPException(status_code=401, detail="Invalid admin username or password.")
+
+@app.post("/api/admin/change-credentials")
+def change_admin_credentials(req: ChangeAdminCredsRequest, x_admin_token: Optional[str] = Header(None)):
+    verify_admin_auth(x_admin_token)
+    global ADMIN_USER, ADMIN_PASS
+    if not req.new_username.strip() or not req.new_password.strip():
+        raise HTTPException(status_code=400, detail="Username and password cannot be empty.")
+    ADMIN_USER = req.new_username.strip()
+    ADMIN_PASS = req.new_password.strip()
+    return {"success": True, "message": "Admin credentials updated successfully.", "username": ADMIN_USER}
 
 def verify_admin_auth(x_admin_token: Optional[str] = Header(None)):
     if not x_admin_token or (x_admin_token not in ADMIN_TOKENS and x_admin_token != "dev-admin-token"):

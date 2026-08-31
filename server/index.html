@@ -663,6 +663,7 @@
             </div>
             <div id="admin-badge-auth" style="display:none;align-items:center;gap:0.5rem;background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.5);padding:0.3rem 0.75rem;border-radius:20px;font-size:0.78rem;color:#10b981;font-weight:600;">
                 <span>🛡️ Admin Session Active</span>
+                <button class="btn btn-secondary" onclick="toggleChangeCredsModal(true)" style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;cursor:pointer;">⚙️ Edit Creds</button>
                 <button class="btn btn-secondary" onclick="logoutAdmin()" style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;cursor:pointer;">Lock</button>
             </div>
             <div class="server-badge">
@@ -694,6 +695,28 @@
             <div style="display:flex;gap:0.75rem;">
                 <button class="btn btn-primary" onclick="loginAdmin()" style="flex:1;">🔓 Authenticate</button>
                 <button class="btn btn-secondary" onclick="toggleAdminLoginModal(false)" style="flex:1;">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Admin Credentials Modal -->
+    <div id="admin-change-modal-overlay" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);backdrop-filter:blur(8px);z-index:999;align-items:center;justify-content:center;">
+        <div style="background:rgba(20,22,32,0.95);border:1px solid var(--border-color);border-radius:20px;padding:1.5rem 2rem;width:90%;max-width:380px;box-shadow:0 12px 40px rgba(0,0,0,0.6);">
+            <div style="font-size:1.1rem;font-weight:700;color:var(--text-primary);margin-bottom:0.25rem;">⚙️ Update Admin Credentials</div>
+            <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:1.25rem;">Set a new Admin Username and Password for backend protection.</p>
+            
+            <div class="input-group" style="margin-bottom:0.85rem;">
+                <label for="new-admin-user-input" style="font-size:0.8rem;">New Admin Username</label>
+                <input type="text" id="new-admin-user-input" placeholder="e.g. myadmin">
+            </div>
+            <div class="input-group" style="margin-bottom:1.25rem;">
+                <label for="new-admin-pass-input" style="font-size:0.8rem;">New Admin Password</label>
+                <input type="password" id="new-admin-pass-input" placeholder="New Secret Password">
+            </div>
+
+            <div style="display:flex;gap:0.75rem;">
+                <button class="btn btn-primary" onclick="submitChangeAdminCredentials()" style="flex:1;">💾 Save Credentials</button>
+                <button class="btn btn-secondary" onclick="toggleChangeCredsModal(false)" style="flex:1;">Cancel</button>
             </div>
         </div>
     </div>
@@ -1539,6 +1562,38 @@
         function toggleAdminLoginModal(show) {
             const modal = gid('admin-modal-overlay');
             if (modal) modal.style.display = show ? 'flex' : 'none';
+        }
+
+        function toggleChangeCredsModal(show) {
+            const modal = gid('admin-change-modal-overlay');
+            if (modal) modal.style.display = show ? 'flex' : 'none';
+        }
+
+        async function submitChangeAdminCredentials() {
+            const new_username = gid('new-admin-user-input').value.trim();
+            const new_password = gid('new-admin-pass-input').value.trim();
+            if (!new_username || !new_password) { alert("Username and password cannot be empty."); return; }
+            if (!adminToken) { alert("Admin authentication required."); return; }
+            try {
+                const res = await fetch(`${serverUrl}/api/admin/change-credentials`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Admin-Token': adminToken
+                    },
+                    body: JSON.stringify({ new_username, new_password })
+                });
+                const data = await res.json();
+                if (res.ok && data.success) {
+                    alert(`Admin credentials updated! New Username: '${data.username}'`);
+                    toggleChangeCredsModal(false);
+                    clientLog(`Admin credentials updated successfully. Username: '${data.username}'.`, "success");
+                } else {
+                    alert(data.detail || "Failed to update credentials.");
+                }
+            } catch (e) {
+                alert("Error updating admin credentials.");
+            }
         }
 
         async function loginAdmin() {
