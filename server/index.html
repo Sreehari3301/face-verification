@@ -645,6 +645,124 @@
         .matrix-cell.val-cell.fn .count {
             color: var(--danger)
         }
+
+        /* Centred in-app popup (replaces browser alert/confirm) */
+        .app-popup-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, .75);
+            backdrop-filter: blur(8px);
+            z-index: 2000;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+
+        .app-popup-card {
+            background: rgba(20, 22, 32, .97);
+            border: 1px solid var(--border-color);
+            border-radius: 20px;
+            padding: 2rem;
+            width: 100%;
+            max-width: 400px;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, .6), 0 0 60px var(--glow-indigo);
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+            animation: app-popup-in .22s ease;
+        }
+
+        .app-popup-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
+        }
+
+        @keyframes app-popup-in {
+            from {
+                opacity: 0;
+                transform: scale(.94) translateY(8px);
+            }
+
+            to {
+                opacity: 1;
+                transform: scale(1) translateY(0);
+            }
+        }
+
+        .app-popup-icon {
+            width: 56px;
+            height: 56px;
+            margin: 0 auto 1rem;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            font-weight: 700;
+            background: rgba(99, 102, 241, .15);
+            border: 1px solid rgba(99, 102, 241, .45);
+            color: var(--accent-primary);
+        }
+
+        .app-popup-icon.success {
+            background: rgba(16, 185, 129, .15);
+            border-color: rgba(16, 185, 129, .5);
+            color: var(--success);
+        }
+
+        .app-popup-icon.error {
+            background: rgba(239, 68, 68, .15);
+            border-color: rgba(239, 68, 68, .5);
+            color: var(--danger);
+        }
+
+        .app-popup-icon.warning {
+            background: rgba(245, 158, 11, .15);
+            border-color: rgba(245, 158, 11, .5);
+            color: #f59e0b;
+        }
+
+        .app-popup-title {
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: .5rem;
+        }
+
+        .app-popup-message {
+            font-size: .9rem;
+            line-height: 1.55;
+            color: var(--text-secondary);
+            white-space: pre-line;
+            word-break: break-word;
+            margin-bottom: 1.5rem;
+        }
+
+        .app-popup-actions {
+            display: flex;
+            gap: .75rem;
+        }
+
+        .app-popup-actions .btn {
+            flex: 1;
+        }
+
+        .btn-danger {
+            background: var(--danger);
+            color: #fff;
+            box-shadow: 0 4px 15px rgba(239, 68, 68, .3);
+        }
+
+        .btn-danger:hover {
+            opacity: .95;
+            transform: translateY(-1px);
+        }
     </style>
 </head>
 
@@ -689,12 +807,11 @@
 
             <div class="input-group" style="margin-bottom:0.85rem;">
                 <label for="admin-user-input" style="font-size:0.8rem;">Admin Username</label>
-                <input type="text" id="admin-user-input" placeholder="admin" autocomplete="username">
+                <input type="text" id="admin-user-input" placeholder="admin" autocomplete="off">
             </div>
             <div class="input-group" style="margin-bottom:1.25rem;">
                 <label for="admin-pass-input" style="font-size:0.8rem;">Admin Password</label>
-                <input type="password" id="admin-pass-input" placeholder="Enter admin password"
-                    autocomplete="current-password">
+                <input type="password" id="admin-pass-input" placeholder="Enter admin password" autocomplete="off">
             </div>
 
             <div
@@ -721,11 +838,11 @@
 
             <div class="input-group" style="margin-bottom:0.85rem;">
                 <label for="new-admin-user-input" style="font-size:0.8rem;">New Admin Username</label>
-                <input type="text" id="new-admin-user-input" placeholder="e.g. myadmin">
+                <input type="text" id="new-admin-user-input" placeholder="e.g. myadmin" autocomplete="off">
             </div>
             <div class="input-group" style="margin-bottom:1.25rem;">
                 <label for="new-admin-pass-input" style="font-size:0.8rem;">New Admin Password</label>
-                <input type="password" id="new-admin-pass-input" placeholder="New Secret Password">
+                <input type="password" id="new-admin-pass-input" placeholder="New Secret Password" autocomplete="off">
             </div>
 
             <div style="display:flex;gap:0.75rem;">
@@ -733,6 +850,21 @@
                     Credentials</button>
                 <button class="btn btn-secondary" onclick="toggleChangeCredsModal(false)"
                     style="flex:1;">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Centred in-app popup: every alert/confirm message shows here -->
+    <div id="app-popup-overlay" class="app-popup-overlay" onclick="if (event.target === this) closeAppPopup(false)">
+        <div class="app-popup-card" role="alertdialog" aria-modal="true" aria-labelledby="app-popup-title"
+            aria-describedby="app-popup-message">
+            <div id="app-popup-icon" class="app-popup-icon">i</div>
+            <div id="app-popup-title" class="app-popup-title">Notice</div>
+            <p id="app-popup-message" class="app-popup-message"></p>
+            <div class="app-popup-actions">
+                <button id="app-popup-cancel" class="btn btn-secondary" style="display:none;"
+                    onclick="closeAppPopup(false)">Cancel</button>
+                <button id="app-popup-ok" class="btn btn-primary" onclick="closeAppPopup(true)">OK</button>
             </div>
         </div>
     </div>
@@ -989,6 +1121,73 @@
 
         function gid(id) { return document.getElementById(id); }
         function setDisplay(id, val) { gid(id).style.display = val; }
+
+        // ---- Centred themed popup, replacing native alert()/confirm() ----
+        // showPopup(message, type, { onClose }) -> Promise, resolves on close.
+        // showConfirmPopup(message, confirmLabel) -> Promise<boolean>.
+        // Popups queue, so back-to-back messages show one at a time.
+        const APP_POPUP_TYPES = {
+            success: { icon: '\u2713', title: 'Success' },
+            error: { icon: '\u2715', title: 'Error' },
+            warning: { icon: '!', title: 'Heads up' },
+            info: { icon: 'i', title: 'Notice' }
+        };
+        const appPopupQueue = [];
+        let appPopupOpen = false, appPopupResolve = null, appPopupOnClose = null, appPopupReturnFocus = null;
+
+        function showPopup(message, type = 'info', options = {}) {
+            return new Promise(resolve => {
+                appPopupQueue.push({ message: String(message), type, confirmLabel: null, onClose: options.onClose || null, resolve });
+                renderNextAppPopup();
+            });
+        }
+
+        function showConfirmPopup(message, confirmLabel = 'Confirm') {
+            return new Promise(resolve => {
+                appPopupQueue.push({ message: String(message), type: 'warning', confirmLabel, onClose: null, resolve });
+                renderNextAppPopup();
+            });
+        }
+
+        function renderNextAppPopup() {
+            if (appPopupOpen || appPopupQueue.length === 0) return;
+            const item = appPopupQueue.shift();
+            const style = APP_POPUP_TYPES[item.type] || APP_POPUP_TYPES.info;
+            appPopupOpen = true;
+            appPopupResolve = item.resolve;
+            appPopupOnClose = item.onClose;
+            appPopupReturnFocus = document.activeElement;
+            const icon = gid('app-popup-icon');
+            icon.className = `app-popup-icon ${item.type}`;
+            icon.textContent = style.icon;
+            gid('app-popup-title').textContent = item.confirmLabel ? 'Please confirm' : style.title;
+            // textContent, never innerHTML: messages can contain usernames
+            // or server error text and must not be interpreted as markup.
+            gid('app-popup-message').textContent = item.message;
+            const okBtn = gid('app-popup-ok'), cancelBtn = gid('app-popup-cancel');
+            okBtn.textContent = item.confirmLabel || 'OK';
+            okBtn.className = item.confirmLabel ? 'btn btn-danger' : 'btn btn-primary';
+            cancelBtn.style.display = item.confirmLabel ? 'flex' : 'none';
+            gid('app-popup-overlay').style.display = 'flex';
+            (item.confirmLabel ? cancelBtn : okBtn).focus();
+        }
+
+        function closeAppPopup(result) {
+            if (!appPopupOpen) return;
+            appPopupOpen = false;
+            gid('app-popup-overlay').style.display = 'none';
+            const resolve = appPopupResolve, onClose = appPopupOnClose, returnFocus = appPopupReturnFocus;
+            appPopupResolve = appPopupOnClose = appPopupReturnFocus = null;
+            if (onClose) onClose();
+            else if (returnFocus && returnFocus.focus) returnFocus.focus();
+            if (resolve) resolve(result);
+            renderNextAppPopup();
+        }
+
+        document.addEventListener('keydown', e => {
+            if (appPopupOpen && e.key === 'Escape') closeAppPopup(false);
+        });
+
 
         function bigintModPow(base, exp, mod) {
             let res = 1n;
@@ -1348,7 +1547,7 @@
                     ? "Fix: run `python -m http.server 8080` and open http://localhost:8080/"
                     : "Fix: access via https:// or http://localhost.";
                 clientLog(`Camera unavailable: ${reason} ${fix}`, "danger");
-                alert(`Camera unavailable.\n\n${reason}\n\n${fix}\n\nYou can still use a preset face avatar instead.`);
+                showPopup(`Camera unavailable.\n\n${reason}\n\n${fix}\n\nYou can still use a preset face avatar instead.`, 'error');
                 return;
             }
             try {
@@ -1362,7 +1561,7 @@
                 updateCaptureUI();
             } catch (err) {
                 clientLog(`Webcam access denied: ${err.name} - ${err.message}`, "danger");
-                alert(`Unable to access webcam (${err.name}). Allow camera access or select a preset face avatar.`);
+                showPopup(`Unable to access webcam (${err.name}). Allow camera access or select a preset face avatar.`, 'error');
             }
         }
 
@@ -1516,7 +1715,7 @@
         async function handleProceedName() {
             const usernameInput = gid('action-username');
             const userId = usernameInput.value.trim();
-            if (!userId) { alert("Please enter a username to proceed."); usernameInput.focus(); return; }
+            if (!userId) { showPopup("Please enter a username to proceed.", 'warning', { onClose: () => usernameInput.focus() }); return; }
             lastEnteredUsername = userId;
             clientLog(`Checking if identity '${userId}' exists in secure database...`);
             try {
@@ -1539,8 +1738,8 @@
         async function runEnrollFromForm() {
             const usernameInput = gid('action-username'), passwordInput = gid('action-password');
             const userId = usernameInput.value.trim(), password = passwordInput.value;
-            if (!userId) { alert("Please enter a username."); usernameInput.focus(); return; }
-            if (!password) { alert("Please enter a security PIN."); passwordInput.focus(); return; }
+            if (!userId) { showPopup("Please enter a username.", 'warning', { onClose: () => usernameInput.focus() }); return; }
+            if (!password) { showPopup("Please enter a security PIN.", 'warning', { onClose: () => passwordInput.focus() }); return; }
             gid('user-id').value = userId; gid('user-pw').value = password;
             await runEnroll();
         }
@@ -1580,12 +1779,26 @@
 
         let adminToken = sessionStorage.getItem('adminToken') || null;
 
+        // Clear any typed admin credentials from the DOM, so they don't
+        // sit in the login / change-credentials inputs after a successful
+        // login, after locking the admin session, or after closing a modal.
+        function clearAdminCredentials() {
+            ['admin-user-input', 'admin-pass-input',
+                'new-admin-user-input', 'new-admin-pass-input'].forEach(id => {
+                    const el = gid(id);
+                    if (el) el.value = '';
+                });
+        }
+
         function toggleAdminLoginModal(show) {
+            // Always start from empty fields, and clear on close too.
+            clearAdminCredentials();
             const modal = gid('admin-modal-overlay');
             if (modal) modal.style.display = show ? 'flex' : 'none';
         }
 
         function toggleChangeCredsModal(show) {
+            clearAdminCredentials();
             const modal = gid('admin-change-modal-overlay');
             if (modal) modal.style.display = show ? 'flex' : 'none';
         }
@@ -1593,8 +1806,11 @@
         async function submitChangeAdminCredentials() {
             const new_username = gid('new-admin-user-input').value.trim();
             const new_password = gid('new-admin-pass-input').value.trim();
-            if (!new_username || !new_password) { alert("Username and password cannot be empty."); return; }
-            if (!adminToken) { alert("Admin authentication required."); return; }
+            if (!new_username || !new_password) { clearAdminCredentials(); showPopup("Username and password cannot be empty.", 'warning'); return; }
+            if (!adminToken) { clearAdminCredentials(); showPopup("Admin authentication required.", 'warning'); return; }
+            // Values are captured above; wipe them from the form now so
+            // they never remain visible/reusable after this attempt.
+            clearAdminCredentials();
             try {
                 const res = await fetch(`${serverUrl}/api/admin/change-credentials`, {
                     method: 'POST',
@@ -1606,21 +1822,26 @@
                 });
                 const data = await res.json();
                 if (res.ok && data.success) {
-                    alert(`Admin credentials updated! New Username: '${data.username}'`);
+                    showPopup(`Admin credentials updated! New Username: '${data.username}'`, 'success');
                     toggleChangeCredsModal(false);
                     clientLog(`Admin credentials updated successfully. Username: '${data.username}'.`, "success");
                 } else {
-                    alert(data.detail || "Failed to update credentials.");
+                    showPopup(data.detail || "Failed to update credentials.", 'error');
                 }
             } catch (e) {
-                alert("Error updating admin credentials.");
+                showPopup("Error updating admin credentials.", 'error');
             }
         }
 
         async function loginAdmin() {
             const username = gid('admin-user-input').value.trim();
             const password = gid('admin-pass-input').value;
-            if (!username || !password) { alert("Please enter both admin username and password."); return; }
+            if (!username || !password) { clearAdminCredentials(); showPopup("Please enter both admin username and password.", 'warning'); return; }
+            // Wipe the typed username/password from the form before the
+            // request, so a third person reopening Admin Login after a
+            // successful login + Lock (or a failed attempt) finds empty
+            // fields instead of the already-typed credentials.
+            clearAdminCredentials();
             try {
                 const res = await fetch(`${serverUrl}/api/admin/login`, {
                     method: 'POST',
@@ -1631,21 +1852,27 @@
                 if (res.ok && data.success) {
                     adminToken = data.token;
                     sessionStorage.setItem('adminToken', adminToken);
+                    clearAdminCredentials();
                     toggleAdminLoginModal(false);
                     updateAdminUIState();
                     clientLog("Admin authentication successful. Terminal logs & DB access unlocked.", "success");
                     await refreshDatabaseView();
                 } else {
-                    alert(data.detail || "Invalid admin username or password.");
+                    clearAdminCredentials();
+                    showPopup(data.detail || "Invalid admin username or password.", 'error');
                 }
             } catch (e) {
-                alert("Failed to connect to server for admin authentication.");
+                clearAdminCredentials();
+                showPopup("Failed to connect to server for admin authentication.", 'error');
             }
         }
 
         function logoutAdmin() {
             adminToken = null;
             sessionStorage.removeItem('adminToken');
+            clearAdminCredentials();
+            toggleAdminLoginModal(false);
+            toggleChangeCredsModal(false);
             updateAdminUIState();
             clientLog("Admin session locked.", "info");
             refreshDatabaseView();
@@ -1673,11 +1900,10 @@
 
         async function deleteUserTemplate(userId) {
             if (!adminToken) {
-                alert("Admin login required to delete database records.");
-                toggleAdminLoginModal(true);
+                showPopup("Admin login required to delete database records.", 'warning', { onClose: () => toggleAdminLoginModal(true) });
                 return;
             }
-            if (!confirm(`Are you sure you want to delete the biometric template for user '${userId}'?`)) return;
+            if (!(await showConfirmPopup(`Are you sure you want to delete the biometric template for user '${userId}'?`, 'Delete'))) return;
             try {
                 const res = await fetch(`${serverUrl}/api/client/delete/${userId}`, {
                     method: 'DELETE',
@@ -1685,13 +1911,13 @@
                 });
                 if (!res.ok) {
                     const err = await res.json();
-                    alert(err.detail || "Failed to delete user.");
+                    showPopup(err.detail || "Failed to delete user.", 'error');
                     return;
                 }
                 clientLog(`Deleted biometric template for user '${userId}'.`, "info");
                 await refreshDatabaseView();
             } catch (e) {
-                alert(`Error deleting user: ${e.message}`);
+                showPopup(`Error deleting user: ${e.message}`, 'error');
             }
         }
 
@@ -1846,9 +2072,9 @@
 
         async function runEnroll() {
             const userId = gid('user-id').value.trim();
-            if (!userId) { alert("Please enter a username."); return; }
+            if (!userId) { showPopup("Please enter a username.", 'warning'); return; }
             const password = gid('user-pw').value;
-            if (!password) { alert("Please enter a password to secure/update your biometric template."); return; }
+            if (!password) { showPopup("Please enter a password to secure/update your biometric template.", 'warning'); return; }
 
             // Gate: don't start the process until a face capture actually exists.
             // If webcam is still streaming with no capture yet, wait for the
@@ -1857,13 +2083,13 @@
             if (!currentImageBase64 && selectedSource === 'webcam') {
                 if (stream) {
                     clientLog("No capture yet -- waiting for face to be confirmed before enrolling.", "info");
-                    alert("Please wait for your face to be detected and captured (watch for the green confirmation) before enrolling.");
+                    showPopup("Please wait for your face to be detected and captured (watch for the green confirmation) before enrolling.", 'warning');
                 } else {
-                    alert("Please start the camera and capture your face first.");
+                    showPopup("Please start the camera and capture your face first.", 'warning');
                 }
                 return;
             }
-            if (!currentImageBase64) { alert("No image captured yet."); return; }
+            if (!currentImageBase64) { showPopup("No image captured yet.", 'warning'); return; }
 
             // Gate: for webcam captures specifically, refuse to proceed on an
             // unconfirmed (fallback centre-crop) capture -- this is the actual
@@ -1871,7 +2097,7 @@
             // positively confirmed by the detector.
             if (selectedSource === 'webcam' && !lastCaptureFaceConfirmed) {
                 clientLog("Enrollment blocked: last capture did not have a confirmed face. Retake the photo.", "danger");
-                alert("No face was confirmed in your last capture. Please retake the photo and make sure your face is clearly visible and centered before enrolling.");
+                showPopup("No face was confirmed in your last capture. Please retake the photo and make sure your face is clearly visible and centered before enrolling.", 'warning');
                 return;
             }
 
@@ -1903,24 +2129,24 @@
 
         async function runVerify() {
             const userId = gid('user-id').value.trim();
-            if (!userId) { alert("Please enter a username."); return; }
+            if (!userId) { showPopup("Please enter a username.", 'warning'); return; }
 
             // Same capture gate as runEnroll(): never start the verify pipeline
             // on a missing or unconfirmed webcam capture.
             if (!currentImageBase64 && selectedSource === 'webcam') {
                 if (stream) {
                     clientLog("No capture yet -- waiting for face to be confirmed before verifying.", "info");
-                    alert("Please wait for your face to be detected and captured (watch for the green confirmation) before verifying.");
+                    showPopup("Please wait for your face to be detected and captured (watch for the green confirmation) before verifying.", 'warning');
                 } else {
-                    alert("Please start the camera and capture your face first.");
+                    showPopup("Please start the camera and capture your face first.", 'warning');
                 }
                 return;
             }
-            if (!currentImageBase64) { alert("No image captured yet."); return; }
+            if (!currentImageBase64) { showPopup("No image captured yet.", 'warning'); return; }
 
             if (selectedSource === 'webcam' && !lastCaptureFaceConfirmed) {
                 clientLog("Verification blocked: last capture did not have a confirmed face. Retake the photo.", "danger");
-                alert("No face was confirmed in your last capture. Please retake the photo and make sure your face is clearly visible and centered before verifying.");
+                showPopup("No face was confirmed in your last capture. Please retake the photo and make sure your face is clearly visible and centered before verifying.", 'warning');
                 return;
             }
 
@@ -1979,8 +2205,11 @@
         }
 
         window.addEventListener('load', () => {
+            clearAdminCredentials();
             checkServerHealth(); fetchKeyPair(); updateConfusionMatrixUI(); loadFaceModels();
         });
+        // Back/forward-cache restores can bring back typed form values.
+        window.addEventListener('pageshow', clearAdminCredentials);
     </script>
 </body>
 
