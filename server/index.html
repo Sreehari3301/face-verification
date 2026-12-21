@@ -44,7 +44,7 @@
         }
 
         header {
-            padding: 2rem 4rem;
+            padding: 1.1rem 2rem;
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -59,11 +59,24 @@
         @media(max-width:1024px) {
             main {
                 grid-template-columns: 1fr;
-                padding: 1.5rem
+                padding: 1rem
             }
 
             header {
-                padding: 1.5rem
+                padding: 1rem;
+                flex-wrap: wrap;
+                gap: .75rem;
+            }
+        }
+
+        @media(max-width:640px) {
+            .logo-section p {
+                display: none;
+            }
+
+            .server-badge {
+                padding: .4rem .7rem;
+                font-size: .78rem;
             }
         }
 
@@ -103,11 +116,11 @@
 
         main {
             flex: 1;
-            padding: 2.5rem 4rem;
+            padding: 1.5rem 2rem;
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 2.5rem;
-            max-width: 1600px;
+            gap: 1.5rem;
+            max-width: 1280px;
             margin: 0 auto;
             width: 100%;
         }
@@ -116,12 +129,12 @@
             background: var(--bg-surface);
             border: 1px solid var(--border-color);
             border-radius: 24px;
-            padding: 2rem;
+            padding: 1.5rem;
             backdrop-filter: blur(20px);
             box-shadow: 0 8px 32px rgba(0, 0, 0, .4);
             display: flex;
             flex-direction: column;
-            gap: 1.5rem;
+            gap: 1.15rem;
             position: relative;
         }
 
@@ -763,6 +776,110 @@
             opacity: .95;
             transform: translateY(-1px);
         }
+
+        /* Console sidebar: always visible on desktop, off-canvas below */
+        .logs-sidebar-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, .55);
+            backdrop-filter: blur(3px);
+            z-index: 850;
+        }
+
+        .logs-sidebar-backdrop.open {
+            display: block;
+        }
+
+        .logs-sidebar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            height: 100dvh;
+            width: min(400px, 92vw);
+            background: rgba(13, 14, 22, .97);
+            border-right: 1px solid var(--border-color);
+            backdrop-filter: blur(20px);
+            box-shadow: 12px 0 40px rgba(0, 0, 0, .55);
+            z-index: 900;
+            padding: 1.25rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            transform: translateX(-105%);
+            transition: transform .28s ease;
+        }
+
+        .logs-sidebar.open {
+            transform: translateX(0);
+        }
+
+        .logs-sidebar-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: .85rem;
+        }
+
+        .logs-sidebar-title {
+            font-size: 1.05rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .logs-sidebar-section {
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            gap: .5rem;
+        }
+
+        .logs-sidebar-label {
+            font-size: .72rem;
+            font-weight: 600;
+            letter-spacing: .08em;
+            text-transform: uppercase;
+            color: var(--text-secondary);
+        }
+
+        .logs-sidebar .terminal-container {
+            flex: 1;
+            min-height: 0;
+            height: auto;
+        }
+
+        .logs-sidebar-admin .btn {
+            width: 100%;
+        }
+
+        .logs-sidebar-admin #admin-badge-auth {
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        @media(min-width:1025px) {
+            body {
+                padding-left: 360px;
+            }
+
+            .logs-sidebar {
+                width: 360px;
+                transform: none;
+            }
+
+            .logs-sidebar-backdrop {
+                display: none !important;
+            }
+
+            #logs-sidebar-toggle,
+            .logs-sidebar-close {
+                display: none !important;
+            }
+        }
     </style>
 </head>
 
@@ -776,24 +893,54 @@
             <p>Privacy-Preserving Facial Verification via Additive Homomorphic Encryption</p>
         </div>
         <div style="display:flex;gap:0.75rem;align-items:center;">
-            <div id="admin-badge-unauth">
-                <button class="btn btn-secondary" onclick="toggleAdminLoginModal(true)"
-                    style="padding:0.4rem 0.85rem;font-size:0.78rem;cursor:pointer;">🔒 Admin Login</button>
-            </div>
-            <div id="admin-badge-auth"
-                style="display:none;align-items:center;gap:0.5rem;background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.5);padding:0.3rem 0.75rem;border-radius:20px;font-size:0.78rem;color:#10b981;font-weight:600;">
-                <span>🛡️ Admin Session Active</span>
-                <button class="btn btn-secondary" onclick="toggleChangeCredsModal(true)"
-                    style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;cursor:pointer;">⚙️ Edit Creds</button>
-                <button class="btn btn-secondary" onclick="logoutAdmin()"
-                    style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;cursor:pointer;">Lock</button>
-            </div>
+            <button id="logs-sidebar-toggle" class="btn btn-secondary" onclick="toggleLogsSidebar()"
+                aria-controls="logs-sidebar" aria-expanded="false" aria-label="Open console sidebar"
+                style="padding:0.4rem 0.85rem;font-size:0.85rem;cursor:pointer;">☰</button>
             <div class="server-badge">
                 <span class="badge-dot" id="server-status-dot"></span>
                 <span id="server-status-text">Connecting...</span>
             </div>
         </div>
     </header>
+
+    <!-- Console sidebar: admin controls + both terminals, off the home page -->
+    <div id="logs-sidebar-backdrop" class="logs-sidebar-backdrop" onclick="toggleLogsSidebar(false)"></div>
+    <aside id="logs-sidebar" class="logs-sidebar" aria-label="Console" aria-hidden="true">
+        <div class="logs-sidebar-header">
+            <span class="logs-sidebar-title">Console</span>
+            <button class="btn btn-secondary logs-sidebar-close" onclick="toggleLogsSidebar(false)"
+                aria-label="Close console sidebar"
+                style="padding:0.25rem 0.65rem;font-size:0.85rem;cursor:pointer;">✕</button>
+        </div>
+        <div class="logs-sidebar-admin">
+            <div id="admin-badge-unauth">
+                <button class="btn btn-secondary" onclick="toggleAdminLoginModal(true)"
+                    style="padding:0.55rem 0.85rem;font-size:0.82rem;cursor:pointer;">🔒 Admin Login</button>
+            </div>
+            <div id="admin-badge-auth"
+                style="display:none;align-items:center;gap:0.5rem;background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.5);padding:0.45rem 0.75rem;border-radius:14px;font-size:0.78rem;color:#10b981;font-weight:600;">
+                <span>🛡️ Admin Session Active</span>
+                <button class="btn btn-secondary" onclick="toggleChangeCredsModal(true)"
+                    style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;width:auto;cursor:pointer;">⚙️ Edit
+                    Creds</button>
+                <button class="btn btn-secondary" onclick="logoutAdmin()"
+                    style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;width:auto;cursor:pointer;">Lock</button>
+            </div>
+        </div>
+        <div class="logs-sidebar-section" onclick="requestAdminForLogs()">
+            <div class="logs-sidebar-label">Edge Secure Enclave</div>
+            <div class="terminal-container" id="terminal-log">
+                <div class="terminal-line info">Secure Enclave initialized. Ready.</div>
+            </div>
+        </div>
+        <div class="logs-sidebar-section" onclick="requestAdminForLogs()">
+            <div class="logs-sidebar-label">Cloud Matching Server</div>
+            <div class="terminal-container" id="server-terminal-log">
+                <div class="terminal-line info">Cloud matching server ready. Invariant: Private key never exits client.
+                </div>
+            </div>
+        </div>
+    </aside>
 
     <!-- Admin Authentication Modal -->
     <div id="admin-modal-overlay"
@@ -802,8 +949,8 @@
             style="background:rgba(20,22,32,0.95);border:1px solid var(--border-color);border-radius:20px;padding:1.5rem 2rem;width:90%;max-width:380px;box-shadow:0 12px 40px rgba(0,0,0,0.6);">
             <div style="font-size:1.1rem;font-weight:700;color:var(--text-primary);margin-bottom:0.25rem;">🔐 Admin
                 Authentication</div>
-            <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:1.25rem;">Login as Admin to access
-                Client/Server logs & stored database records.</p>
+            <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:1.25rem;">Login as Admin to access the
+                console & stored database records.</p>
 
             <div class="input-group" style="margin-bottom:0.85rem;">
                 <label for="admin-user-input" style="font-size:0.8rem;">Admin Username</label>
@@ -996,12 +1143,6 @@
                 <div class="progress-bar" id="crypto-progress-bar"></div>
             </div>
 
-            <div class="input-group">
-                <label>Edge Secure Enclave Terminal Logs</label>
-                <div class="terminal-container" id="terminal-log">
-                    <div class="terminal-line info">Secure Enclave initialized. Ready.</div>
-                </div>
-            </div>
         </div>
 
         <div class="panel">
@@ -1080,10 +1221,6 @@
                 </div>
             </div>
 
-            <div class="terminal-container" id="server-terminal-log" style="height:250px;">
-                <div class="terminal-line info">Cloud matching server ready. Invariant: Private key never exits client.
-                </div>
-            </div>
         </div>
     </main>
 
@@ -1187,6 +1324,44 @@
         document.addEventListener('keydown', e => {
             if (appPopupOpen && e.key === 'Escape') closeAppPopup(false);
         });
+
+        // ---- Console sidebar ----
+        const isDesktopSidebar = () => window.innerWidth > 1024;
+
+        function toggleLogsSidebar(show) {
+            const sidebar = gid('logs-sidebar');
+            // On desktop the sidebar is always visible; it cannot be closed.
+            const open = isDesktopSidebar() ? true
+                : (typeof show === 'boolean' ? show : !sidebar.classList.contains('open'));
+            sidebar.classList.toggle('open', open);
+            gid('logs-sidebar-backdrop').classList.toggle('open', open);
+            sidebar.setAttribute('aria-hidden', String(!open));
+            gid('logs-sidebar-toggle').setAttribute('aria-expanded', String(open));
+            document.body.style.overflow = (open && !isDesktopSidebar()) ? 'hidden' : '';
+            if (open) {
+                // Keep both terminals scrolled to their latest line.
+                ['terminal-log', 'server-terminal-log'].forEach(id => {
+                    const el = gid(id);
+                    el.scrollTop = el.scrollHeight;
+                });
+            }
+        }
+
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape' && !appPopupOpen && !isDesktopSidebar()
+                && gid('logs-sidebar').classList.contains('open')) {
+                toggleLogsSidebar(false);
+            }
+        });
+
+        // Keep the sidebar state correct across the desktop breakpoint.
+        window.addEventListener('resize', () => toggleLogsSidebar(isDesktopSidebar()));
+
+        // Clicking a (blurred) terminal asks for admin login first.
+        function requestAdminForLogs() {
+            if (!adminToken) toggleAdminLoginModal(true);
+        }
+
 
 
         function bigintModPow(base, exp, mod) {
@@ -1855,7 +2030,7 @@
                     clearAdminCredentials();
                     toggleAdminLoginModal(false);
                     updateAdminUIState();
-                    clientLog("Admin authentication successful. Terminal logs & DB access unlocked.", "success");
+                    clientLog("Admin authentication successful. Console & DB access unlocked.", "success");
                     await refreshDatabaseView();
                 } else {
                     clearAdminCredentials();
@@ -1883,17 +2058,20 @@
             setDisplay('admin-badge-unauth', isAuth ? 'none' : 'block');
             setDisplay('admin-badge-auth', isAuth ? 'flex' : 'none');
 
-            // Terminal log protection
+            // Terminal protection: blurred until admin login, but still
+            // clickable -- clicking asks for admin login (requestAdminForLogs).
             const termLogs = document.querySelectorAll('.terminal-container');
             termLogs.forEach(el => {
                 if (!isAuth) {
                     el.style.filter = 'blur(4px)';
-                    el.style.pointerEvents = 'none';
                     el.style.opacity = '0.4';
+                    el.style.cursor = 'pointer';
+                    el.title = 'Admin login required';
                 } else {
                     el.style.filter = 'none';
-                    el.style.pointerEvents = 'auto';
                     el.style.opacity = '1';
+                    el.style.cursor = 'default';
+                    el.title = '';
                 }
             });
         }
@@ -2206,6 +2384,8 @@
 
         window.addEventListener('load', () => {
             clearAdminCredentials();
+            toggleLogsSidebar(isDesktopSidebar());
+            updateAdminUIState();
             checkServerHealth(); fetchKeyPair(); updateConfusionMatrixUI(); loadFaceModels();
         });
         // Back/forward-cache restores can bring back typed form values.
