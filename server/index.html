@@ -659,12 +659,16 @@
         </div>
         <div style="display:flex;gap:0.75rem;align-items:center;">
             <div id="admin-badge-unauth">
-                <button class="btn btn-secondary" onclick="toggleAdminLoginModal(true)" style="padding:0.4rem 0.85rem;font-size:0.78rem;cursor:pointer;">🔒 Admin Login</button>
+                <button class="btn btn-secondary" onclick="toggleAdminLoginModal(true)"
+                    style="padding:0.4rem 0.85rem;font-size:0.78rem;cursor:pointer;">🔒 Admin Login</button>
             </div>
-            <div id="admin-badge-auth" style="display:none;align-items:center;gap:0.5rem;background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.5);padding:0.3rem 0.75rem;border-radius:20px;font-size:0.78rem;color:#10b981;font-weight:600;">
+            <div id="admin-badge-auth"
+                style="display:none;align-items:center;gap:0.5rem;background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.5);padding:0.3rem 0.75rem;border-radius:20px;font-size:0.78rem;color:#10b981;font-weight:600;">
                 <span>🛡️ Admin Session Active</span>
-                <button class="btn btn-secondary" onclick="toggleChangeCredsModal(true)" style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;cursor:pointer;">⚙️ Edit Creds</button>
-                <button class="btn btn-secondary" onclick="logoutAdmin()" style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;cursor:pointer;">Lock</button>
+                <button class="btn btn-secondary" onclick="toggleChangeCredsModal(true)"
+                    style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;cursor:pointer;">⚙️ Edit Creds</button>
+                <button class="btn btn-secondary" onclick="logoutAdmin()"
+                    style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;cursor:pointer;">Lock</button>
             </div>
             <div class="server-badge">
                 <span class="badge-dot" id="server-status-dot"></span>
@@ -674,22 +678,28 @@
     </header>
 
     <!-- Admin Authentication Modal -->
-    <div id="admin-modal-overlay" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);backdrop-filter:blur(8px);z-index:999;align-items:center;justify-content:center;">
-        <div style="background:rgba(20,22,32,0.95);border:1px solid var(--border-color);border-radius:20px;padding:1.5rem 2rem;width:90%;max-width:380px;box-shadow:0 12px 40px rgba(0,0,0,0.6);">
-            <div style="font-size:1.1rem;font-weight:700;color:var(--text-primary);margin-bottom:0.25rem;">🔐 Admin Authentication</div>
-            <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:1.25rem;">Login as Admin to access Client/Server logs & stored database records.</p>
-            
+    <div id="admin-modal-overlay"
+        style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);backdrop-filter:blur(8px);z-index:999;align-items:center;justify-content:center;">
+        <div
+            style="background:rgba(20,22,32,0.95);border:1px solid var(--border-color);border-radius:20px;padding:1.5rem 2rem;width:90%;max-width:380px;box-shadow:0 12px 40px rgba(0,0,0,0.6);">
+            <div style="font-size:1.1rem;font-weight:700;color:var(--text-primary);margin-bottom:0.25rem;">🔐 Admin
+                Authentication</div>
+            <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:1.25rem;">Login as Admin to access
+                Client/Server logs & stored database records.</p>
+
             <div class="input-group" style="margin-bottom:0.85rem;">
                 <label for="admin-user-input" style="font-size:0.8rem;">Admin Username</label>
-                <input type="text" id="admin-user-input" placeholder="admin" value="admin">
+                <input type="text" id="admin-user-input" placeholder="admin" autocomplete="username">
             </div>
             <div class="input-group" style="margin-bottom:1.25rem;">
                 <label for="admin-pass-input" style="font-size:0.8rem;">Admin Password</label>
-                <input type="password" id="admin-pass-input" placeholder="admin123" value="admin123">
+                <input type="password" id="admin-pass-input" placeholder="Enter admin password"
+                    autocomplete="current-password">
             </div>
 
-            <div style="font-size:0.72rem;color:var(--text-secondary);margin-bottom:1rem;background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.25);padding:0.5rem;border-radius:8px;">
-                💡 Default dev credentials: <strong>admin</strong> / <strong>admin123</strong>
+            <div
+                style="font-size:0.72rem;color:var(--text-secondary);margin-bottom:1rem;background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.25);padding:0.5rem;border-radius:8px;">
+                Set ADMIN_USER / ADMIN_PASSWORD in the server environment. There is no default password.
             </div>
 
             <div style="display:flex;gap:0.75rem;">
@@ -700,11 +710,15 @@
     </div>
 
     <!-- Edit Admin Credentials Modal -->
-    <div id="admin-change-modal-overlay" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);backdrop-filter:blur(8px);z-index:999;align-items:center;justify-content:center;">
-        <div style="background:rgba(20,22,32,0.95);border:1px solid var(--border-color);border-radius:20px;padding:1.5rem 2rem;width:90%;max-width:380px;box-shadow:0 12px 40px rgba(0,0,0,0.6);">
-            <div style="font-size:1.1rem;font-weight:700;color:var(--text-primary);margin-bottom:0.25rem;">⚙️ Update Admin Credentials</div>
-            <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:1.25rem;">Set a new Admin Username and Password for backend protection.</p>
-            
+    <div id="admin-change-modal-overlay"
+        style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);backdrop-filter:blur(8px);z-index:999;align-items:center;justify-content:center;">
+        <div
+            style="background:rgba(20,22,32,0.95);border:1px solid var(--border-color);border-radius:20px;padding:1.5rem 2rem;width:90%;max-width:380px;box-shadow:0 12px 40px rgba(0,0,0,0.6);">
+            <div style="font-size:1.1rem;font-weight:700;color:var(--text-primary);margin-bottom:0.25rem;">⚙️ Update
+                Admin Credentials</div>
+            <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:1.25rem;">Set a new Admin Username and
+                Password for backend protection.</p>
+
             <div class="input-group" style="margin-bottom:0.85rem;">
                 <label for="new-admin-user-input" style="font-size:0.8rem;">New Admin Username</label>
                 <input type="text" id="new-admin-user-input" placeholder="e.g. myadmin">
@@ -715,8 +729,10 @@
             </div>
 
             <div style="display:flex;gap:0.75rem;">
-                <button class="btn btn-primary" onclick="submitChangeAdminCredentials()" style="flex:1;">💾 Save Credentials</button>
-                <button class="btn btn-secondary" onclick="toggleChangeCredsModal(false)" style="flex:1;">Cancel</button>
+                <button class="btn btn-primary" onclick="submitChangeAdminCredentials()" style="flex:1;">💾 Save
+                    Credentials</button>
+                <button class="btn btn-secondary" onclick="toggleChangeCredsModal(false)"
+                    style="flex:1;">Cancel</button>
             </div>
         </div>
     </div>
@@ -795,12 +811,17 @@
             </div>
 
             <!-- Dedicated Photo Confirmation Card (shows below camera box when photo is captured) -->
-            <div class="action-form-container" id="photo-confirm-card" style="display:none;text-align:center;border:1px solid var(--accent-primary);box-shadow:0 0 20px rgba(99,102,241,0.2);">
+            <div class="action-form-container" id="photo-confirm-card"
+                style="display:none;text-align:center;border:1px solid var(--accent-primary);box-shadow:0 0 20px rgba(99,102,241,0.2);">
                 <div style="font-size:1rem;font-weight:700;color:var(--text-primary);">📸 Face Photo Captured</div>
-                <p style="font-size:0.82rem;color:var(--text-secondary);margin:0.25rem 0 0.85rem 0;">Do you want to use this captured photo for verification?</p>
+                <p style="font-size:0.82rem;color:var(--text-secondary);margin:0.25rem 0 0.85rem 0;">Do you want to use
+                    this captured photo for verification?</p>
                 <div style="display:flex;gap:0.75rem;justify-content:center;">
-                    <button class="btn btn-primary" onclick="acceptCapturedPhoto()" style="flex:1;background:var(--success);border:none;color:#fff;font-weight:600;padding:0.6rem;">✅ Use This Photo</button>
-                    <button class="btn btn-secondary" onclick="retakePhoto()" style="flex:1;padding:0.6rem;">🔄 Retake Photo</button>
+                    <button class="btn btn-primary" onclick="acceptCapturedPhoto()"
+                        style="flex:1;background:var(--success);border:none;color:#fff;font-weight:600;padding:0.6rem;">✅
+                        Use This Photo</button>
+                    <button class="btn btn-secondary" onclick="retakePhoto()" style="flex:1;padding:0.6rem;">🔄 Retake
+                        Photo</button>
                 </div>
             </div>
 
@@ -1115,7 +1136,7 @@
                 const data = imgData.data;
                 let sum = 0;
                 for (let i = 0; i < data.length; i += 4) {
-                    sum += (data[i] * 0.299 + data[i+1] * 0.587 + data[i+2] * 0.114);
+                    sum += (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114);
                 }
                 const avgBrightness = sum / (data.length / 4);
                 if (avgBrightness < 30) return { ok: false, brightness: Math.round(avgBrightness), reason: "Lighting Too Dark" };

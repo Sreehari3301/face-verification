@@ -1,12 +1,8 @@
-# Cryptography
 phe
-
-# Server
+numpy  
 fastapi
 uvicorn
 pydantic
 requests
 python-multipart
-
-# Image processing (lightweight, fits in serverless)
 Pillow

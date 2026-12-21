@@ -1,17 +1,7 @@
-"""
-Edge device client. This is the ONLY place the Paillier private key exists.
 
-Orchestrates: image -> embedding -> perturbation -> encryption -> server call
--> decrypt result -> threshold decision.
-
-Run as a script for a quick manual test against a running server:
-    uvicorn server.app:app --port 8000   # in one terminal
-    python edge/client.py                # in another
-"""
 
 from __future__ import annotations
 import base64
-import pickle
 import sys
 import os
 import numpy as np
@@ -48,14 +38,20 @@ class EdgeVerificationClient:
         return base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
 
     def _deserialize_encrypted_number(self, s: str):
+        # SECURITY FIX: JSON only -- the old pickle.loads() fallback on
+        # server-supplied base64 was remote code execution on the edge
+        # device. Legitimate servers send the JSON format only.
         import json
         from phe import paillier
-        raw_bytes = base64.b64decode(s)
         try:
+            raw_bytes = base64.b64decode(s, validate=True)
             payload = json.loads(raw_bytes.decode("utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError, AttributeError):
-            import pickle
-            payload = pickle.loads(raw_bytes)
+            if not isinstance(payload, dict) or not all(
+                k in payload for k in ("n", "ciphertext", "exponent")
+            ):
+                raise ValueError("Invalid encrypted-number payload")
+        except (ValueError, json.JSONDecodeError, UnicodeDecodeError, AttributeError) as e:
+            raise ValueError(f"Invalid encrypted-number payload: {e}") from e
         pub_key = paillier.PaillierPublicKey(n=payload["n"])
         return paillier.EncryptedNumber(pub_key, payload["ciphertext"], payload["exponent"])
 

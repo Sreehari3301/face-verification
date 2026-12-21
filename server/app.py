@@ -1,19 +1,13 @@
-"""
-Zero-trust verification server.
-
-Invariant this file must uphold: at no point does this process import or
-call anything from `phe.PaillierPrivateKey`, and no private key material
-ever appears in memory here. The server can compute on ciphertexts but has
-no path to decrypt them. If you're extending this file, that invariant is
-the whole point of the architecture -- don't break it for convenience.
-
-Run: uvicorn server.app:app --reload --port 8000
-"""
-
 from __future__ import annotations
-import pickle
 import base64
+import hashlib
+import hmac
+import logging
+import secrets
+import time
 from typing import Dict
+
+logger = logging.getLogger(__name__)
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,10 +22,19 @@ from server.template_store import get_store, serialize_template, deserialize_tem
 
 app = FastAPI(title="Zero-Trust Facial Verification Server")
 
+# SECURITY FIX: never combine allow_origins=["*"] with
+# allow_credentials=True (browsers ignore it, and it invites credential
+# leakage). Origins are configurable via ALLOWED_ORIGINS (comma-separated);
+# the dashboard is served from the same origin, so "*" with no credentials
+# is the safe default for local/Vercel use. Set ALLOWED_ORIGINS in
+# production to the exact dashboard origin(s).
+_ALLOWED_ORIGINS = [
+    o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_ALLOWED_ORIGINS,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -52,15 +55,66 @@ def _serialize_encrypted_number(enc_num, public_key) -> str:
 
 
 def _deserialize_encrypted_number(s: str) -> "paillier.EncryptedNumber":
+    # SECURITY FIX: JSON only. The old pickle.loads() fallback on
+    # client-supplied base64 was remote code execution: any caller could
+    # send a crafted pickle payload and get it unpickled server-side.
+    # All legitimate clients (edge/client.py and the browser dashboard)
+    # already send the JSON format, so rejecting anything else breaks
+    # nothing legitimate.
     import json
-    raw_bytes = base64.b64decode(s)
     try:
+        raw_bytes = base64.b64decode(s, validate=True)
         payload = json.loads(raw_bytes.decode("utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError, AttributeError):
-        import pickle
-        payload = pickle.loads(raw_bytes)
+        if not isinstance(payload, dict) or not all(
+            k in payload for k in ("n", "ciphertext", "exponent")
+        ):
+            raise ValueError("Invalid encrypted-number payload")
+    except (ValueError, json.JSONDecodeError, UnicodeDecodeError, AttributeError) as e:
+        raise ValueError(f"Invalid encrypted-number payload: {e}") from e
     pub_key = paillier.PaillierPublicKey(n=payload["n"])
     return paillier.EncryptedNumber(pub_key, payload["ciphertext"], payload["exponent"])
+
+
+# --- User PIN hashing -------------------------------------------------
+# SECURITY FIX: user PINs were stored as a single unsalted SHA-256 hex
+# digest -- fast to brute-force / rainbow-table. New templates use
+# PBKDF2-HMAC-SHA256 with a random 16-byte salt and 200k iterations.
+# Format: pbkdf2_sha256$200000$<salt hex>$<hash hex>
+# Legacy bare-SHA-256 hashes are still accepted on verify (so existing
+# templates keep working) but are never created for new enrolments.
+_PBKDF2_ITERATIONS = 200_000
+
+
+def _hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt, _PBKDF2_ITERATIONS
+    )
+    return f"pbkdf2_sha256${_PBKDF2_ITERATIONS}${salt.hex()}${digest.hex()}"
+
+
+def _verify_password(password: str, stored_hash: str | None) -> bool:
+    if not stored_hash:
+        return False
+    try:
+        if stored_hash.startswith("pbkdf2_sha256$"):
+            _, iterations, salt_hex, hash_hex = stored_hash.split("$")
+            digest = hashlib.pbkdf2_hmac(
+                "sha256",
+                password.encode("utf-8"),
+                bytes.fromhex(salt_hex),
+                int(iterations),
+            )
+            return hmac.compare_digest(digest.hex(), hash_hex)
+        # Legacy unsalted SHA-256 (64 hex chars) -- accepted for old
+        # templates only, never generated any more.
+        if len(stored_hash) == 64:
+            return hmac.compare_digest(
+                hashlib.sha256(password.encode("utf-8")).hexdigest(), stored_hash
+            )
+    except (ValueError, TypeError):
+        return False
+    return False
 
 
 
@@ -164,14 +218,13 @@ def client_enroll(req: ClientEnrollRequest):
     try:
         user_key = f"template:{req.user_id}"
         existing_raw = STORE.get(user_key)
-        
-        import hashlib
-        pw_hash = hashlib.sha256(req.password.encode("utf-8")).hexdigest() if req.password else ""
-        
+
+        pw_hash = _hash_password(req.password) if req.password else ""
+
         if existing_raw:
             existing_template = deserialize_template(existing_raw)
             stored_hash = existing_template.get("password_hash")
-            if stored_hash and stored_hash != pw_hash:
+            if stored_hash and not _verify_password(req.password or "", stored_hash):
                 raise HTTPException(status_code=403, detail="Incorrect password. Cannot overwrite existing template.")
 
         pub_n = int(req.public_key_n)
@@ -199,13 +252,42 @@ def client_enroll(req: ClientEnrollRequest):
         raise HTTPException(status_code=500, detail=f"Enrollment failed on server: {str(e)}")
 
 
-import secrets
 from typing import Optional
 from fastapi import Header
 
+# SECURITY FIX (admin auth):
+# - No default password. The old default was admin/admin123, published
+#   in the UI itself. Set ADMIN_USER / ADMIN_PASSWORD in the environment
+#   (Vercel: project Settings -> Environment Variables). If
+#   ADMIN_PASSWORD is not set, a random 32-byte password is generated at
+#   startup, never shown anywhere, and admin login is otherwise
+#   unusable -- there is no password an attacker can guess.
+# - The hardcoded "dev-admin-token" bypass is removed. It let anyone
+#   list/delete every enrolled user and wipe the DB with one header.
+# - Tokens now expire after 1 hour and are checked with a constant-time
+#   comparison. Tokens still live only in process memory, so they do not
+#   survive a restart / serverless cold start -- that is unchanged, and
+#   is why change-credentials below is also only in-memory (see note).
+#   For production, replace this with a proper session/JWT store.
 ADMIN_USER = os.getenv("ADMIN_USER", "admin")
-ADMIN_PASS = os.getenv("ADMIN_PASSWORD", "admin123")
-ADMIN_TOKENS = set()
+_ADMIN_PASSWORD_FROM_ENV = os.getenv("ADMIN_PASSWORD")
+if _ADMIN_PASSWORD_FROM_ENV:
+    ADMIN_PASS = _ADMIN_PASSWORD_FROM_ENV
+else:
+    # Random and never printed / never a known default: admin login is
+    # effectively disabled for this process until ADMIN_PASSWORD is set.
+    # (Printing the generated value to the log would just move the secret
+    # into log storage, so it is deliberately not shown anywhere.)
+    ADMIN_PASS = secrets.token_hex(32)
+    logger.warning(
+        "ADMIN_PASSWORD is not set: admin login is disabled for this "
+        "process (a random password was generated internally and is not "
+        "shown). Set ADMIN_PASSWORD in the environment to enable it."
+    )
+
+ADMIN_TOKEN_TTL_SECONDS = 3600
+# token -> expiry epoch seconds
+ADMIN_TOKENS: dict[str, float] = {}
 
 class AdminLoginRequest(BaseModel):
     username: str
@@ -217,9 +299,13 @@ class ChangeAdminCredsRequest(BaseModel):
 
 @app.post("/api/admin/login")
 def admin_login(req: AdminLoginRequest):
-    if req.username == ADMIN_USER and req.password == ADMIN_PASS:
-        token = secrets.token_hex(16)
-        ADMIN_TOKENS.add(token)
+    # hmac.compare_digest: constant-time, so a wrong username/password
+    # does not leak which field matched via timing.
+    if hmac.compare_digest(req.username, ADMIN_USER) and hmac.compare_digest(
+        req.password, ADMIN_PASS
+    ):
+        token = secrets.token_hex(32)
+        ADMIN_TOKENS[token] = time.time() + ADMIN_TOKEN_TTL_SECONDS
         return {"success": True, "token": token, "message": "Admin authenticated successfully"}
     raise HTTPException(status_code=401, detail="Invalid admin username or password.")
 
@@ -229,12 +315,22 @@ def change_admin_credentials(req: ChangeAdminCredsRequest, x_admin_token: Option
     global ADMIN_USER, ADMIN_PASS
     if not req.new_username.strip() or not req.new_password.strip():
         raise HTTPException(status_code=400, detail="Username and password cannot be empty.")
+    if len(req.new_password.strip()) < 8:
+        raise HTTPException(status_code=400, detail="New password must be at least 8 characters.")
     ADMIN_USER = req.new_username.strip()
     ADMIN_PASS = req.new_password.strip()
-    return {"success": True, "message": "Admin credentials updated successfully.", "username": ADMIN_USER}
+    # NOTE: this change is in-memory only and is lost on restart / cold
+    # start, exactly like the tokens above. Set ADMIN_PASSWORD in the
+    # environment for the durable credential.
+    return {"success": True, "message": "Admin credentials updated successfully (in-memory only; set ADMIN_PASSWORD env var for a durable change).", "username": ADMIN_USER}
 
 def verify_admin_auth(x_admin_token: Optional[str] = Header(None)):
-    if not x_admin_token or (x_admin_token not in ADMIN_TOKENS and x_admin_token != "dev-admin-token"):
+    if not x_admin_token:
+        raise HTTPException(status_code=401, detail="Admin authentication required to access database records.")
+    expiry = ADMIN_TOKENS.get(x_admin_token)
+    if expiry is None or expiry < time.time():
+        # Expired or unknown token: drop it if present, then deny.
+        ADMIN_TOKENS.pop(x_admin_token, None)
         raise HTTPException(status_code=401, detail="Admin authentication required to access database records.")
 
 
@@ -290,6 +386,10 @@ def unpack_distance(req: UnpackRequest):
     try:
         enc_num = _deserialize_encrypted_number(req.enc_distance_sq)
         return {"ciphertext": str(enc_num.ciphertext())}
+    except ValueError as e:
+        # Malformed / non-JSON payload (including pickle) is a client
+        # error, not a server error.
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -303,14 +403,13 @@ def enroll(req: EnrollRequest):
     try:
         user_key = f"template:{req.user_id}"
         existing_raw = STORE.get(user_key)
-        
-        import hashlib
-        pw_hash = hashlib.sha256(req.password.encode("utf-8")).hexdigest() if req.password else ""
-        
+
+        pw_hash = _hash_password(req.password) if req.password else ""
+
         if existing_raw:
             existing_template = deserialize_template(existing_raw)
             stored_hash = existing_template.get("password_hash")
-            if stored_hash and stored_hash != pw_hash:
+            if stored_hash and not _verify_password(req.password or "", stored_hash):
                 raise HTTPException(status_code=403, detail="Incorrect password. Cannot overwrite existing template.")
 
         template_json = serialize_template(req.enc_vector, req.enc_norm_sq, req.public_key_n, pw_hash)
