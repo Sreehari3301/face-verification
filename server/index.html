@@ -70,14 +70,8 @@
         }
 
         @media(max-width:640px) {
-            .logo-section p {
-                display: none;
-            }
-
-            .server-badge {
-                padding: .4rem .7rem;
-                font-size: .78rem;
-            }
+            .logo-section p { display: none; }
+            .server-badge { padding: .4rem .7rem; font-size: .78rem; }
         }
 
         .logo-section h1 {
@@ -118,9 +112,9 @@
             flex: 1;
             padding: 1.5rem 2rem;
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: 1fr;
             gap: 1.5rem;
-            max-width: 1280px;
+            max-width: 820px;
             margin: 0 auto;
             width: 100%;
         }
@@ -697,15 +691,8 @@
         }
 
         @keyframes app-popup-in {
-            from {
-                opacity: 0;
-                transform: scale(.94) translateY(8px);
-            }
-
-            to {
-                opacity: 1;
-                transform: scale(1) translateY(0);
-            }
+            from { opacity: 0; transform: scale(.94) translateY(8px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
         }
 
         .app-popup-icon {
@@ -723,23 +710,9 @@
             color: var(--accent-primary);
         }
 
-        .app-popup-icon.success {
-            background: rgba(16, 185, 129, .15);
-            border-color: rgba(16, 185, 129, .5);
-            color: var(--success);
-        }
-
-        .app-popup-icon.error {
-            background: rgba(239, 68, 68, .15);
-            border-color: rgba(239, 68, 68, .5);
-            color: var(--danger);
-        }
-
-        .app-popup-icon.warning {
-            background: rgba(245, 158, 11, .15);
-            border-color: rgba(245, 158, 11, .5);
-            color: #f59e0b;
-        }
+        .app-popup-icon.success { background: rgba(16, 185, 129, .15); border-color: rgba(16, 185, 129, .5); color: var(--success); }
+        .app-popup-icon.error { background: rgba(239, 68, 68, .15); border-color: rgba(239, 68, 68, .5); color: var(--danger); }
+        .app-popup-icon.warning { background: rgba(245, 158, 11, .15); border-color: rgba(245, 158, 11, .5); color: #f59e0b; }
 
         .app-popup-title {
             font-size: 1.1rem;
@@ -757,14 +730,8 @@
             margin-bottom: 1.5rem;
         }
 
-        .app-popup-actions {
-            display: flex;
-            gap: .75rem;
-        }
-
-        .app-popup-actions .btn {
-            flex: 1;
-        }
+        .app-popup-actions { display: flex; gap: .75rem; }
+        .app-popup-actions .btn { flex: 1; }
 
         .btn-danger {
             background: var(--danger);
@@ -772,12 +739,9 @@
             box-shadow: 0 4px 15px rgba(239, 68, 68, .3);
         }
 
-        .btn-danger:hover {
-            opacity: .95;
-            transform: translateY(-1px);
-        }
+        .btn-danger:hover { opacity: .95; transform: translateY(-1px); }
 
-        /* Console sidebar: always visible on desktop, off-canvas below */
+        /* Console sidebar: off-canvas on every screen size, opened via ☰ */
         .logs-sidebar-backdrop {
             display: none;
             position: fixed;
@@ -787,9 +751,7 @@
             z-index: 850;
         }
 
-        .logs-sidebar-backdrop.open {
-            display: block;
-        }
+        .logs-sidebar-backdrop.open { display: block; }
 
         .logs-sidebar {
             position: fixed;
@@ -810,9 +772,7 @@
             transition: transform .28s ease;
         }
 
-        .logs-sidebar.open {
-            transform: translateX(0);
-        }
+        .logs-sidebar.open { transform: translateX(0); }
 
         .logs-sidebar-header {
             display: flex;
@@ -852,34 +812,67 @@
             height: auto;
         }
 
-        .logs-sidebar-admin .btn {
-            width: 100%;
+        .logs-sidebar-admin .btn { width: 100%; }
+        .logs-sidebar-admin #admin-badge-auth { flex-wrap: wrap; justify-content: center; }
+
+        /* Bottom navigation: ☰ sidebar / Edge Client / Cloud */
+        body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+
+        .bottom-nav {
+            position: fixed;
+            bottom: calc(1rem + env(safe-area-inset-bottom));
+            left: 50%;
+            transform: translateX(-50%);
+            width: min(560px, calc(100vw - 1.5rem));
+            display: flex;
+            gap: .5rem;
+            padding: .5rem;
+            background: rgba(20, 22, 32, .92);
+            border: 1px solid var(--border-color);
+            border-radius: 18px;
+            backdrop-filter: blur(16px);
+            box-shadow: 0 12px 40px rgba(0, 0, 0, .55);
+            z-index: 800;
         }
 
-        .logs-sidebar-admin #admin-badge-auth {
-            flex-wrap: wrap;
-            justify-content: center;
+        .bottom-nav-btn {
+            flex: 1;
+            position: relative;
+            padding: .7rem .5rem;
+            border: none;
+            border-radius: 12px;
+            background: transparent;
+            color: var(--text-secondary);
+            font-family: inherit;
+            font-size: .9rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all .2s ease;
         }
 
-        @media(min-width:1025px) {
-            body {
-                padding-left: 360px;
-            }
+        .bottom-nav-btn:hover { color: var(--text-primary); background: rgba(255, 255, 255, .05); }
 
-            .logs-sidebar {
-                width: 360px;
-                transform: none;
-            }
-
-            .logs-sidebar-backdrop {
-                display: none !important;
-            }
-
-            #logs-sidebar-toggle,
-            .logs-sidebar-close {
-                display: none !important;
-            }
+        .bottom-nav-btn.active {
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            color: #fff;
+            box-shadow: 0 4px 15px rgba(99, 102, 241, .35);
         }
+
+        .bottom-nav-btn.nav-menu { flex: 0 0 56px; font-size: 1.05rem; }
+
+        .nav-result-badge {
+            display: none;
+            position: absolute;
+            top: .45rem;
+            right: .6rem;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--success);
+            box-shadow: 0 0 8px var(--success);
+        }
+
+        .nav-result-badge.show { display: block; }
     </style>
 </head>
 
@@ -893,9 +886,6 @@
             <p>Privacy-Preserving Facial Verification via Additive Homomorphic Encryption</p>
         </div>
         <div style="display:flex;gap:0.75rem;align-items:center;">
-            <button id="logs-sidebar-toggle" class="btn btn-secondary" onclick="toggleLogsSidebar()"
-                aria-controls="logs-sidebar" aria-expanded="false" aria-label="Open console sidebar"
-                style="padding:0.4rem 0.85rem;font-size:0.85rem;cursor:pointer;">☰</button>
             <div class="server-badge">
                 <span class="badge-dot" id="server-status-dot"></span>
                 <span id="server-status-text">Connecting...</span>
@@ -908,23 +898,16 @@
     <aside id="logs-sidebar" class="logs-sidebar" aria-label="Console" aria-hidden="true">
         <div class="logs-sidebar-header">
             <span class="logs-sidebar-title">Console</span>
-            <button class="btn btn-secondary logs-sidebar-close" onclick="toggleLogsSidebar(false)"
-                aria-label="Close console sidebar"
-                style="padding:0.25rem 0.65rem;font-size:0.85rem;cursor:pointer;">✕</button>
+            <button class="btn btn-secondary logs-sidebar-close" onclick="toggleLogsSidebar(false)" aria-label="Close console sidebar" style="padding:0.25rem 0.65rem;font-size:0.85rem;cursor:pointer;">✕</button>
         </div>
         <div class="logs-sidebar-admin">
             <div id="admin-badge-unauth">
-                <button class="btn btn-secondary" onclick="toggleAdminLoginModal(true)"
-                    style="padding:0.55rem 0.85rem;font-size:0.82rem;cursor:pointer;">🔒 Admin Login</button>
+                <button class="btn btn-secondary" onclick="toggleAdminLoginModal(true)" style="padding:0.55rem 0.85rem;font-size:0.82rem;cursor:pointer;">🔒 Admin Login</button>
             </div>
-            <div id="admin-badge-auth"
-                style="display:none;align-items:center;gap:0.5rem;background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.5);padding:0.45rem 0.75rem;border-radius:14px;font-size:0.78rem;color:#10b981;font-weight:600;">
+            <div id="admin-badge-auth" style="display:none;align-items:center;gap:0.5rem;background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.5);padding:0.45rem 0.75rem;border-radius:14px;font-size:0.78rem;color:#10b981;font-weight:600;">
                 <span>🛡️ Admin Session Active</span>
-                <button class="btn btn-secondary" onclick="toggleChangeCredsModal(true)"
-                    style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;width:auto;cursor:pointer;">⚙️ Edit
-                    Creds</button>
-                <button class="btn btn-secondary" onclick="logoutAdmin()"
-                    style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;width:auto;cursor:pointer;">Lock</button>
+                <button class="btn btn-secondary" onclick="toggleChangeCredsModal(true)" style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;width:auto;cursor:pointer;">⚙️ Edit Creds</button>
+                <button class="btn btn-secondary" onclick="logoutAdmin()" style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;width:auto;cursor:pointer;">Lock</button>
             </div>
         </div>
         <div class="logs-sidebar-section" onclick="requestAdminForLogs()">
@@ -943,15 +926,11 @@
     </aside>
 
     <!-- Admin Authentication Modal -->
-    <div id="admin-modal-overlay"
-        style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);backdrop-filter:blur(8px);z-index:999;align-items:center;justify-content:center;">
-        <div
-            style="background:rgba(20,22,32,0.95);border:1px solid var(--border-color);border-radius:20px;padding:1.5rem 2rem;width:90%;max-width:380px;box-shadow:0 12px 40px rgba(0,0,0,0.6);">
-            <div style="font-size:1.1rem;font-weight:700;color:var(--text-primary);margin-bottom:0.25rem;">🔐 Admin
-                Authentication</div>
-            <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:1.25rem;">Login as Admin to access the
-                console & stored database records.</p>
-
+    <div id="admin-modal-overlay" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);backdrop-filter:blur(8px);z-index:999;align-items:center;justify-content:center;">
+        <div style="background:rgba(20,22,32,0.95);border:1px solid var(--border-color);border-radius:20px;padding:1.5rem 2rem;width:90%;max-width:380px;box-shadow:0 12px 40px rgba(0,0,0,0.6);">
+            <div style="font-size:1.1rem;font-weight:700;color:var(--text-primary);margin-bottom:0.25rem;">🔐 Admin Authentication</div>
+            <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:1.25rem;">Login as Admin to access the console & stored database records.</p>
+            
             <div class="input-group" style="margin-bottom:0.85rem;">
                 <label for="admin-user-input" style="font-size:0.8rem;">Admin Username</label>
                 <input type="text" id="admin-user-input" placeholder="admin" autocomplete="off">
@@ -961,8 +940,7 @@
                 <input type="password" id="admin-pass-input" placeholder="Enter admin password" autocomplete="off">
             </div>
 
-            <div
-                style="font-size:0.72rem;color:var(--text-secondary);margin-bottom:1rem;background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.25);padding:0.5rem;border-radius:8px;">
+            <div style="font-size:0.72rem;color:var(--text-secondary);margin-bottom:1rem;background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.25);padding:0.5rem;border-radius:8px;">
                 Set ADMIN_USER / ADMIN_PASSWORD in the server environment. There is no default password.
             </div>
 
@@ -974,15 +952,11 @@
     </div>
 
     <!-- Edit Admin Credentials Modal -->
-    <div id="admin-change-modal-overlay"
-        style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);backdrop-filter:blur(8px);z-index:999;align-items:center;justify-content:center;">
-        <div
-            style="background:rgba(20,22,32,0.95);border:1px solid var(--border-color);border-radius:20px;padding:1.5rem 2rem;width:90%;max-width:380px;box-shadow:0 12px 40px rgba(0,0,0,0.6);">
-            <div style="font-size:1.1rem;font-weight:700;color:var(--text-primary);margin-bottom:0.25rem;">⚙️ Update
-                Admin Credentials</div>
-            <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:1.25rem;">Set a new Admin Username and
-                Password for backend protection.</p>
-
+    <div id="admin-change-modal-overlay" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);backdrop-filter:blur(8px);z-index:999;align-items:center;justify-content:center;">
+        <div style="background:rgba(20,22,32,0.95);border:1px solid var(--border-color);border-radius:20px;padding:1.5rem 2rem;width:90%;max-width:380px;box-shadow:0 12px 40px rgba(0,0,0,0.6);">
+            <div style="font-size:1.1rem;font-weight:700;color:var(--text-primary);margin-bottom:0.25rem;">⚙️ Update Admin Credentials</div>
+            <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:1.25rem;">Set a new Admin Username and Password for backend protection.</p>
+            
             <div class="input-group" style="margin-bottom:0.85rem;">
                 <label for="new-admin-user-input" style="font-size:0.8rem;">New Admin Username</label>
                 <input type="text" id="new-admin-user-input" placeholder="e.g. myadmin" autocomplete="off">
@@ -993,31 +967,27 @@
             </div>
 
             <div style="display:flex;gap:0.75rem;">
-                <button class="btn btn-primary" onclick="submitChangeAdminCredentials()" style="flex:1;">💾 Save
-                    Credentials</button>
-                <button class="btn btn-secondary" onclick="toggleChangeCredsModal(false)"
-                    style="flex:1;">Cancel</button>
+                <button class="btn btn-primary" onclick="submitChangeAdminCredentials()" style="flex:1;">💾 Save Credentials</button>
+                <button class="btn btn-secondary" onclick="toggleChangeCredsModal(false)" style="flex:1;">Cancel</button>
             </div>
         </div>
     </div>
 
     <!-- Centred in-app popup: every alert/confirm message shows here -->
     <div id="app-popup-overlay" class="app-popup-overlay" onclick="if (event.target === this) closeAppPopup(false)">
-        <div class="app-popup-card" role="alertdialog" aria-modal="true" aria-labelledby="app-popup-title"
-            aria-describedby="app-popup-message">
+        <div class="app-popup-card" role="alertdialog" aria-modal="true" aria-labelledby="app-popup-title" aria-describedby="app-popup-message">
             <div id="app-popup-icon" class="app-popup-icon">i</div>
             <div id="app-popup-title" class="app-popup-title">Notice</div>
             <p id="app-popup-message" class="app-popup-message"></p>
             <div class="app-popup-actions">
-                <button id="app-popup-cancel" class="btn btn-secondary" style="display:none;"
-                    onclick="closeAppPopup(false)">Cancel</button>
+                <button id="app-popup-cancel" class="btn btn-secondary" style="display:none;" onclick="closeAppPopup(false)">Cancel</button>
                 <button id="app-popup-ok" class="btn btn-primary" onclick="closeAppPopup(true)">OK</button>
             </div>
         </div>
     </div>
 
     <main>
-        <div class="panel">
+        <div class="panel" id="panel-edge">
             <div class="panel-title"><span class="number">1</span>Edge Client (Device Security Boundary)</div>
 
             <div class="config-grid">
@@ -1090,17 +1060,12 @@
             </div>
 
             <!-- Dedicated Photo Confirmation Card (shows below camera box when photo is captured) -->
-            <div class="action-form-container" id="photo-confirm-card"
-                style="display:none;text-align:center;border:1px solid var(--accent-primary);box-shadow:0 0 20px rgba(99,102,241,0.2);">
+            <div class="action-form-container" id="photo-confirm-card" style="display:none;text-align:center;border:1px solid var(--accent-primary);box-shadow:0 0 20px rgba(99,102,241,0.2);">
                 <div style="font-size:1rem;font-weight:700;color:var(--text-primary);">📸 Face Photo Captured</div>
-                <p style="font-size:0.82rem;color:var(--text-secondary);margin:0.25rem 0 0.85rem 0;">Do you want to use
-                    this captured photo for verification?</p>
+                <p style="font-size:0.82rem;color:var(--text-secondary);margin:0.25rem 0 0.85rem 0;">Do you want to use this captured photo for verification?</p>
                 <div style="display:flex;gap:0.75rem;justify-content:center;">
-                    <button class="btn btn-primary" onclick="acceptCapturedPhoto()"
-                        style="flex:1;background:var(--success);border:none;color:#fff;font-weight:600;padding:0.6rem;">✅
-                        Use This Photo</button>
-                    <button class="btn btn-secondary" onclick="retakePhoto()" style="flex:1;padding:0.6rem;">🔄 Retake
-                        Photo</button>
+                    <button class="btn btn-primary" onclick="acceptCapturedPhoto()" style="flex:1;background:var(--success);border:none;color:#fff;font-weight:600;padding:0.6rem;">✅ Use This Photo</button>
+                    <button class="btn btn-secondary" onclick="retakePhoto()" style="flex:1;padding:0.6rem;">🔄 Retake Photo</button>
                 </div>
             </div>
 
@@ -1145,7 +1110,7 @@
 
         </div>
 
-        <div class="panel">
+        <div class="panel" id="panel-cloud" style="display:none;">
             <div class="panel-title"><span class="number">2</span>Cloud Matching Engine &amp; Biometric DB</div>
 
             <div class="result-container" id="result-box">
@@ -1223,6 +1188,13 @@
 
         </div>
     </main>
+
+    <!-- Bottom navigation: sidebar (☰), Edge Client, Cloud -->
+    <nav class="bottom-nav" aria-label="Main">
+        <button id="nav-sidebar" class="bottom-nav-btn nav-menu" onclick="toggleLogsSidebar()" aria-controls="logs-sidebar" aria-expanded="false" aria-label="Open console sidebar">☰</button>
+        <button id="nav-edge" class="bottom-nav-btn active" onclick="showPanel('edge')" aria-pressed="true">Edge Client</button>
+        <button id="nav-cloud" class="bottom-nav-btn" onclick="showPanel('cloud')" aria-pressed="false">Cloud<span id="cloud-result-badge" class="nav-result-badge"></span></button>
+    </nav>
 
     <script>
         let stream = null, selectedSource = 'webcam', currentImageBase64 = null;
@@ -1326,18 +1298,14 @@
         });
 
         // ---- Console sidebar ----
-        const isDesktopSidebar = () => window.innerWidth > 1024;
-
         function toggleLogsSidebar(show) {
             const sidebar = gid('logs-sidebar');
-            // On desktop the sidebar is always visible; it cannot be closed.
-            const open = isDesktopSidebar() ? true
-                : (typeof show === 'boolean' ? show : !sidebar.classList.contains('open'));
+            const open = typeof show === 'boolean' ? show : !sidebar.classList.contains('open');
             sidebar.classList.toggle('open', open);
             gid('logs-sidebar-backdrop').classList.toggle('open', open);
             sidebar.setAttribute('aria-hidden', String(!open));
-            gid('logs-sidebar-toggle').setAttribute('aria-expanded', String(open));
-            document.body.style.overflow = (open && !isDesktopSidebar()) ? 'hidden' : '';
+            gid('nav-sidebar').setAttribute('aria-expanded', String(open));
+            document.body.style.overflow = open ? 'hidden' : '';
             if (open) {
                 // Keep both terminals scrolled to their latest line.
                 ['terminal-log', 'server-terminal-log'].forEach(id => {
@@ -1348,14 +1316,32 @@
         }
 
         document.addEventListener('keydown', e => {
-            if (e.key === 'Escape' && !appPopupOpen && !isDesktopSidebar()
+            if (e.key === 'Escape' && !appPopupOpen
                 && gid('logs-sidebar').classList.contains('open')) {
                 toggleLogsSidebar(false);
             }
         });
 
-        // Keep the sidebar state correct across the desktop breakpoint.
-        window.addEventListener('resize', () => toggleLogsSidebar(isDesktopSidebar()));
+        // Home screen shows one panel at a time; Edge Client is the default.
+        function showPanel(name) {
+            const isEdge = name === 'edge';
+            gid('panel-edge').style.display = isEdge ? 'flex' : 'none';
+            gid('panel-cloud').style.display = isEdge ? 'none' : 'flex';
+            gid('nav-edge').classList.toggle('active', isEdge);
+            gid('nav-cloud').classList.toggle('active', !isEdge);
+            gid('nav-edge').setAttribute('aria-pressed', String(isEdge));
+            gid('nav-cloud').setAttribute('aria-pressed', String(!isEdge));
+            if (!isEdge) gid('cloud-result-badge').classList.remove('show');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // A result landed in the Cloud panel while it was hidden: dot the
+        // Cloud button so it is not missed; it shows on click, as asked.
+        function markCloudResultReady() {
+            if (gid('panel-cloud').style.display === 'none') {
+                gid('cloud-result-badge').classList.add('show');
+            }
+        }
 
         // Clicking a (blurred) terminal asks for admin login first.
         function requestAdminForLogs() {
@@ -1406,6 +1392,8 @@
             btnEnroll.disabled = !(hasKey && hasImage);
             btnVerify.disabled = !(hasKey && hasImage);
             document.querySelectorAll('.action-form-container .btn').forEach(b => b.disabled = false);
+            document.querySelectorAll('.bottom-nav-btn, .logs-sidebar .btn, header .btn, .app-popup-actions .btn, #admin-modal-overlay .btn, #admin-change-modal-overlay .btn')
+                .forEach(b => b.disabled = false);
         }
 
         function resetFormState() {
@@ -1419,6 +1407,8 @@
             setDisplay('btn-update-enroll', 'none');
             gid('form-helper-text').innerHTML = 'Enter your name to proceed.';
             document.querySelectorAll('.action-form-container .btn').forEach(b => b.disabled = false);
+            document.querySelectorAll('.bottom-nav-btn, .logs-sidebar .btn, header .btn, .app-popup-actions .btn, #admin-modal-overlay .btn, #admin-change-modal-overlay .btn')
+                .forEach(b => b.disabled = false);
         }
 
         function updateConfusionMatrixUI() {
@@ -1510,7 +1500,7 @@
                 const data = imgData.data;
                 let sum = 0;
                 for (let i = 0; i < data.length; i += 4) {
-                    sum += (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114);
+                    sum += (data[i] * 0.299 + data[i+1] * 0.587 + data[i+2] * 0.114);
                 }
                 const avgBrightness = sum / (data.length / 4);
                 if (avgBrightness < 30) return { ok: false, brightness: Math.round(avgBrightness), reason: "Lighting Too Dark" };
@@ -1959,10 +1949,10 @@
         // login, after locking the admin session, or after closing a modal.
         function clearAdminCredentials() {
             ['admin-user-input', 'admin-pass-input',
-                'new-admin-user-input', 'new-admin-pass-input'].forEach(id => {
-                    const el = gid(id);
-                    if (el) el.value = '';
-                });
+             'new-admin-user-input', 'new-admin-pass-input'].forEach(id => {
+                const el = gid(id);
+                if (el) el.value = '';
+            });
         }
 
         function toggleAdminLoginModal(show) {
@@ -2296,6 +2286,7 @@
                 gid('result-title').textContent = "Template Enrolled";
                 gid('result-desc').textContent = `User '${userId}' registered successfully.`;
                 gid('result-status').textContent = "OK";
+                markCloudResultReady();
                 refreshDatabaseView();
                 if (selectedSource === 'webcam') webcamActualUser = userId;
                 resetFormState();
@@ -2376,6 +2367,7 @@
                     gid('result-status').textContent = "FAIL";
                     isUpdateMode = true; showUpdatePrompt();
                 }
+                markCloudResultReady();
             } catch (err) {
                 clientLog(`Verification failed: ${err.message}`, "danger");
                 serverLog(`[Error] Verification failed: ${err.message}`, "danger");
@@ -2384,7 +2376,7 @@
 
         window.addEventListener('load', () => {
             clearAdminCredentials();
-            toggleLogsSidebar(isDesktopSidebar());
+            showPanel('edge');
             updateAdminUIState();
             checkServerHealth(); fetchKeyPair(); updateConfusionMatrixUI(); loadFaceModels();
         });
