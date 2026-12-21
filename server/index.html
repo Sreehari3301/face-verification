@@ -25,6 +25,8 @@
             --glow-purple: rgba(168, 85, 247, .15);
         }
 
+        html { overflow-x: clip; }
+
         * {
             box-sizing: border-box;
             margin: 0;
@@ -494,7 +496,8 @@
         .db-table-container {
             border: 1px solid var(--border-color);
             border-radius: 16px;
-            overflow: hidden;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
             background-color: rgba(10, 11, 16, .4)
         }
 
@@ -790,15 +793,13 @@
             -webkit-text-fill-color: transparent;
         }
 
-        .logs-sidebar-section {
-            flex: 1;
-            min-height: 0;
+        .logs-panel-section {
             display: flex;
             flex-direction: column;
             gap: .5rem;
         }
 
-        .logs-sidebar-label {
+        .logs-panel-label {
             font-size: .72rem;
             font-weight: 600;
             letter-spacing: .08em;
@@ -806,10 +807,12 @@
             color: var(--text-secondary);
         }
 
-        .logs-sidebar .terminal-container {
-            flex: 1;
-            min-height: 0;
-            height: auto;
+        #panel-logs .terminal-container { height: 280px; }
+
+        .logs-sidebar-admin {
+            display: flex;
+            flex-direction: column;
+            gap: .75rem;
         }
 
         .logs-sidebar-admin .btn { width: 100%; }
@@ -873,6 +876,136 @@
         }
 
         .nav-result-badge.show { display: block; }
+
+        /* ---------- Mobile layout ---------- */
+        @media(max-width:640px) {
+            header {
+                padding: .8rem 1rem;
+                flex-wrap: nowrap;
+                gap: .6rem;
+            }
+
+            .logo-section { min-width: 0; }
+            .logo-section h1 { font-size: 1.12rem; white-space: nowrap; }
+            .logo-section p { display: none; }
+
+            header .server-badge {
+                padding: .38rem .65rem;
+                font-size: .74rem;
+                white-space: nowrap;
+                flex: none;
+            }
+
+            main { padding: .85rem .75rem 1rem; }
+
+            .panel {
+                padding: 1rem;
+                border-radius: 18px;
+                gap: 1rem;
+                min-width: 0;
+            }
+
+            .panel-title { font-size: 1.02rem; gap: .55rem; padding-bottom: .75rem; }
+            .panel-title span.number { flex: none; }
+
+            .config-grid { gap: .75rem; }
+            .input-group { min-width: 0; }
+
+            /* 16px inputs stop iOS Safari zooming in on focus */
+            select,
+            input[type="text"],
+            input[type="password"] {
+                font-size: 16px;
+                padding: .7rem .85rem;
+                width: 100%;
+                min-width: 0;
+            }
+
+            .range-container { gap: .7rem; }
+            .range-container input[type="range"] { min-width: 0; }
+
+            .avatar-list { gap: .5rem; }
+            .avatar-option { padding: .6rem .3rem; gap: .35rem; min-width: 0; }
+            .avatar-icon { width: 38px; height: 38px; font-size: 1.1rem; }
+            .avatar-name { font-size: .76rem; }
+            .avatar-role { font-size: .68rem; }
+
+            .capture-container {
+                height: auto;
+                aspect-ratio: 4 / 3;
+                min-height: 215px;
+                max-height: 320px;
+            }
+
+            .capture-placeholder { padding: 1.25rem; gap: .7rem; }
+            .capture-placeholder svg { width: 40px; height: 40px; }
+
+            .action-form-container { padding: 1rem; }
+            .capture-controls { gap: .55rem; }
+            .capture-controls .btn { flex: 1; min-width: 0; }
+            .btn { padding: .7rem .8rem; font-size: .86rem; }
+            .photo-confirm-actions { flex-direction: column; }
+            .photo-confirm-actions .btn { width: 100%; }
+
+            .result-container { padding: 1rem; gap: .75rem; }
+            .result-info { min-width: 0; }
+            .result-title { font-size: 1rem; }
+            .result-status { font-size: 1.12rem; flex: none; }
+
+            .matrix-grid { grid-template-columns: 70px 1fr 1fr; gap: 5px; }
+            .matrix-cell { font-size: .68rem; min-height: 46px; padding: .45rem .2rem; }
+            .matrix-cell.row-label { padding-right: .45rem; }
+            .matrix-cell .count { font-size: 1rem; }
+            .metrics-row { flex-wrap: wrap; gap: .55rem 1.1rem !important; }
+
+            .db-table-container table { min-width: 560px; font-size: .78rem; }
+            .db-table-container th,
+            .db-table-container td { padding: .6rem .7rem; }
+            .truncate { max-width: 100px; }
+
+            main .server-badge {
+                flex-wrap: wrap;
+                text-align: center;
+                font-size: .78rem !important;
+                padding: .65rem !important;
+                border-radius: 14px;
+                row-gap: .2rem;
+            }
+
+            .logs-sidebar {
+                width: min(340px, 88vw);
+                padding: 1rem;
+                gap: .85rem;
+            }
+
+            #panel-logs .terminal-container { height: 230px; font-size: .72rem; padding: .75rem; }
+
+            #admin-modal-overlay > div,
+            #admin-change-modal-overlay > div { padding: 1.25rem !important; }
+
+            .app-popup-card { padding: 1.4rem 1.2rem; }
+            .app-popup-actions { gap: .55rem; }
+
+            .bottom-nav {
+                width: calc(100vw - 1.25rem);
+                bottom: calc(.7rem + env(safe-area-inset-bottom));
+                padding: .45rem;
+                gap: .4rem;
+                border-radius: 16px;
+            }
+
+            .bottom-nav-btn { padding: .68rem .25rem; font-size: .86rem; min-width: 0; }
+            .bottom-nav-btn.nav-menu { flex-basis: 48px; }
+        }
+
+        @media(max-width:380px) {
+            .logo-section h1 { font-size: 1rem; }
+            header .server-badge { font-size: .7rem; padding: .34rem .55rem; }
+            .panel { padding: .85rem; }
+            .avatar-name { font-size: .72rem; }
+            .bottom-nav-btn { font-size: .8rem; }
+            .result-status { font-size: 1rem; }
+        }
     </style>
 </head>
 
@@ -893,7 +1026,7 @@
         </div>
     </header>
 
-    <!-- Console sidebar: admin controls + both terminals, off the home page -->
+    <!-- Console sidebar: admin controls + Logs button (logs show on the main screen) -->
     <div id="logs-sidebar-backdrop" class="logs-sidebar-backdrop" onclick="toggleLogsSidebar(false)"></div>
     <aside id="logs-sidebar" class="logs-sidebar" aria-label="Console" aria-hidden="true">
         <div class="logs-sidebar-header">
@@ -909,19 +1042,7 @@
                 <button class="btn btn-secondary" onclick="toggleChangeCredsModal(true)" style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;width:auto;cursor:pointer;">⚙️ Edit Creds</button>
                 <button class="btn btn-secondary" onclick="logoutAdmin()" style="padding:0.2rem 0.5rem;font-size:0.7rem;height:auto;width:auto;cursor:pointer;">Lock</button>
             </div>
-        </div>
-        <div class="logs-sidebar-section" onclick="requestAdminForLogs()">
-            <div class="logs-sidebar-label">Edge Secure Enclave</div>
-            <div class="terminal-container" id="terminal-log">
-                <div class="terminal-line info">Secure Enclave initialized. Ready.</div>
-            </div>
-        </div>
-        <div class="logs-sidebar-section" onclick="requestAdminForLogs()">
-            <div class="logs-sidebar-label">Cloud Matching Server</div>
-            <div class="terminal-container" id="server-terminal-log">
-                <div class="terminal-line info">Cloud matching server ready. Invariant: Private key never exits client.
-                </div>
-            </div>
+            <button id="sidebar-logs-btn" class="btn btn-secondary" onclick="openLogsPanel()" style="padding:0.55rem 0.85rem;font-size:0.82rem;cursor:pointer;">📜 Logs</button>
         </div>
     </aside>
 
@@ -1063,7 +1184,7 @@
             <div class="action-form-container" id="photo-confirm-card" style="display:none;text-align:center;border:1px solid var(--accent-primary);box-shadow:0 0 20px rgba(99,102,241,0.2);">
                 <div style="font-size:1rem;font-weight:700;color:var(--text-primary);">📸 Face Photo Captured</div>
                 <p style="font-size:0.82rem;color:var(--text-secondary);margin:0.25rem 0 0.85rem 0;">Do you want to use this captured photo for verification?</p>
-                <div style="display:flex;gap:0.75rem;justify-content:center;">
+                <div class="photo-confirm-actions" style="display:flex;gap:0.75rem;justify-content:center;">
                     <button class="btn btn-primary" onclick="acceptCapturedPhoto()" style="flex:1;background:var(--success);border:none;color:#fff;font-weight:600;padding:0.6rem;">✅ Use This Photo</button>
                     <button class="btn btn-secondary" onclick="retakePhoto()" style="flex:1;padding:0.6rem;">🔄 Retake Photo</button>
                 </div>
@@ -1144,7 +1265,7 @@
                     <div class="matrix-cell val-cell tn" id="matrix-tn"><span class="count">0</span><span
                             class="pct">True Negative (TN)</span></div>
                 </div>
-                <div
+                <div class="metrics-row"
                     style="margin-top:.75rem;display:flex;gap:1.5rem;font-size:.8rem;color:var(--text-secondary);padding-left:.25rem;">
                     <div>Accuracy: <span id="metric-accuracy"
                             style="font-weight:600;color:var(--text-primary);">-</span></div>
@@ -1186,6 +1307,25 @@
                 </div>
             </div>
 
+        </div>
+
+        <div class="panel" id="panel-logs" style="display:none;">
+            <div class="panel-title"><span class="number">3</span>Logs</div>
+
+            <div class="logs-panel-section" onclick="requestAdminForLogs()">
+                <div class="logs-panel-label">Edge Secure Enclave</div>
+                <div class="terminal-container" id="terminal-log">
+                    <div class="terminal-line info">Secure Enclave initialized. Ready.</div>
+                </div>
+            </div>
+
+            <div class="logs-panel-section" onclick="requestAdminForLogs()">
+                <div class="logs-panel-label">Cloud Matching Server</div>
+                <div class="terminal-container" id="server-terminal-log">
+                    <div class="terminal-line info">Cloud matching server ready. Invariant: Private key never exits client.
+                    </div>
+                </div>
+            </div>
         </div>
     </main>
 
@@ -1324,15 +1464,29 @@
 
         // Home screen shows one panel at a time; Edge Client is the default.
         function showPanel(name) {
-            const isEdge = name === 'edge';
-            gid('panel-edge').style.display = isEdge ? 'flex' : 'none';
-            gid('panel-cloud').style.display = isEdge ? 'none' : 'flex';
-            gid('nav-edge').classList.toggle('active', isEdge);
-            gid('nav-cloud').classList.toggle('active', !isEdge);
-            gid('nav-edge').setAttribute('aria-pressed', String(isEdge));
-            gid('nav-cloud').setAttribute('aria-pressed', String(!isEdge));
-            if (!isEdge) gid('cloud-result-badge').classList.remove('show');
+            gid('panel-edge').style.display = name === 'edge' ? 'flex' : 'none';
+            gid('panel-cloud').style.display = name === 'cloud' ? 'flex' : 'none';
+            gid('panel-logs').style.display = name === 'logs' ? 'flex' : 'none';
+            gid('nav-edge').classList.toggle('active', name === 'edge');
+            gid('nav-cloud').classList.toggle('active', name === 'cloud');
+            gid('nav-edge').setAttribute('aria-pressed', String(name === 'edge'));
+            gid('nav-cloud').setAttribute('aria-pressed', String(name === 'cloud'));
+            if (name === 'cloud') gid('cloud-result-badge').classList.remove('show');
+            if (name === 'logs') {
+                ['terminal-log', 'server-terminal-log'].forEach(id => {
+                    const el = gid(id);
+                    el.scrollTop = el.scrollHeight;
+                });
+            }
             window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // Sidebar "Logs" button: close the sidebar, show logs on the main
+        // screen, and ask for admin login first if not logged in.
+        function openLogsPanel() {
+            toggleLogsSidebar(false);
+            showPanel('logs');
+            requestAdminForLogs();
         }
 
         // A result landed in the Cloud panel while it was hidden: dot the
