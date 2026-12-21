@@ -264,11 +264,12 @@ from fastapi import Header
 #   unusable -- there is no password an attacker can guess.
 # - The hardcoded "dev-admin-token" bypass is removed. It let anyone
 #   list/delete every enrolled user and wipe the DB with one header.
-# - Tokens now expire after 1 hour and are checked with a constant-time
-#   comparison. Tokens still live only in process memory, so they do not
-#   survive a restart / serverless cold start -- that is unchanged, and
-#   is why change-credentials below is also only in-memory (see note).
-#   For production, replace this with a proper session/JWT store.
+# - Tokens are HMAC-signed and stateless (expiry + nonce + signature),
+#   so a login survives page refresh, server restart, and serverless
+#   cold starts until it expires (7 days) or the user locks it in the
+#   UI. The signing secret comes from ADMIN_TOKEN_SECRET, falling back
+#   to ADMIN_PASSWORD; rotate either to invalidate every token.
+#   Change-credentials below is still only in-memory (see note).
 ADMIN_USER = os.getenv("ADMIN_USER", "admin")
 _ADMIN_PASSWORD_FROM_ENV = os.getenv("ADMIN_PASSWORD")
 if _ADMIN_PASSWORD_FROM_ENV:
@@ -285,9 +286,20 @@ else:
         "shown). Set ADMIN_PASSWORD in the environment to enable it."
     )
 
-ADMIN_TOKEN_TTL_SECONDS = 3600
-# token -> expiry epoch seconds
-ADMIN_TOKENS: dict[str, float] = {}
+ADMIN_TOKEN_TTL_SECONDS = 7 * 24 * 3600  # 7 days; Lock ends it sooner
+_ADMIN_TOKEN_SECRET = (
+    os.getenv("ADMIN_TOKEN_SECRET") or _ADMIN_PASSWORD_FROM_ENV or secrets.token_hex(32)
+)
+_ADMIN_TOKEN_KEY = hashlib.sha256(
+    ("admin-token:" + _ADMIN_TOKEN_SECRET).encode()
+).digest()
+
+
+def _issue_admin_token(ttl_seconds: int = ADMIN_TOKEN_TTL_SECONDS) -> tuple[str, int]:
+    expiry = int(time.time()) + ttl_seconds
+    payload = f"{expiry}.{secrets.token_hex(16)}"
+    signature = hmac.new(_ADMIN_TOKEN_KEY, payload.encode(), hashlib.sha256).hexdigest()
+    return f"{payload}.{signature}", expiry
 
 class AdminLoginRequest(BaseModel):
     username: str
@@ -304,9 +316,14 @@ def admin_login(req: AdminLoginRequest):
     if hmac.compare_digest(req.username, ADMIN_USER) and hmac.compare_digest(
         req.password, ADMIN_PASS
     ):
-        token = secrets.token_hex(32)
-        ADMIN_TOKENS[token] = time.time() + ADMIN_TOKEN_TTL_SECONDS
-        return {"success": True, "token": token, "message": "Admin authenticated successfully"}
+        token, expires_at = _issue_admin_token()
+        return {
+            "success": True,
+            "token": token,
+            "expires_at": expires_at,
+            "expires_in": ADMIN_TOKEN_TTL_SECONDS,
+            "message": "Admin authenticated successfully",
+        }
     raise HTTPException(status_code=401, detail="Invalid admin username or password.")
 
 @app.post("/api/admin/change-credentials")
@@ -320,17 +337,29 @@ def change_admin_credentials(req: ChangeAdminCredsRequest, x_admin_token: Option
     ADMIN_USER = req.new_username.strip()
     ADMIN_PASS = req.new_password.strip()
     # NOTE: this change is in-memory only and is lost on restart / cold
-    # start, exactly like the tokens above. Set ADMIN_PASSWORD in the
-    # environment for the durable credential.
+    # start (the env credential returns). Set ADMIN_PASSWORD in the
+    # environment for the durable credential. Existing signed tokens
+    # stay valid until expiry/Lock; rotate ADMIN_TOKEN_SECRET (or
+    # ADMIN_PASSWORD) to invalidate them all at once.
     return {"success": True, "message": "Admin credentials updated successfully (in-memory only; set ADMIN_PASSWORD env var for a durable change).", "username": ADMIN_USER}
 
 def verify_admin_auth(x_admin_token: Optional[str] = Header(None)):
-    if not x_admin_token:
-        raise HTTPException(status_code=401, detail="Admin authentication required to access database records.")
-    expiry = ADMIN_TOKENS.get(x_admin_token)
-    if expiry is None or expiry < time.time():
-        # Expired or unknown token: drop it if present, then deny.
-        ADMIN_TOKENS.pop(x_admin_token, None)
+    # Stateless check: signature + expiry inside the token itself, so it
+    # verifies the same after a restart / cold start (same env secret).
+    parts = (x_admin_token or "").split(".")
+    valid = False
+    if len(parts) == 3:
+        expiry_text, nonce, signature = parts
+        expected = hmac.new(
+            _ADMIN_TOKEN_KEY, f"{expiry_text}.{nonce}".encode(), hashlib.sha256
+        ).hexdigest()
+        try:
+            valid = int(expiry_text) > time.time() and hmac.compare_digest(
+                signature, expected
+            )
+        except ValueError:
+            valid = False
+    if not valid:
         raise HTTPException(status_code=401, detail="Admin authentication required to access database records.")
 
 

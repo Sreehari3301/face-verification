@@ -1332,8 +1332,8 @@
     <!-- Bottom navigation: sidebar (☰), Edge Client, Cloud -->
     <nav class="bottom-nav" aria-label="Main">
         <button id="nav-sidebar" class="bottom-nav-btn nav-menu" onclick="toggleLogsSidebar()" aria-controls="logs-sidebar" aria-expanded="false" aria-label="Open console sidebar">☰</button>
-        <button id="nav-edge" class="bottom-nav-btn active" onclick="showPanel('edge')" aria-pressed="true">Edge Client</button>
-        <button id="nav-cloud" class="bottom-nav-btn" onclick="showPanel('cloud')" aria-pressed="false">Cloud<span id="cloud-result-badge" class="nav-result-badge"></span></button>
+        <button id="nav-edge" class="bottom-nav-btn active" onclick="showPanel('edge', { push: true })" aria-pressed="true">Edge Client</button>
+        <button id="nav-cloud" class="bottom-nav-btn" onclick="showPanel('cloud', { push: true })" aria-pressed="false">Cloud<span id="cloud-result-badge" class="nav-result-badge"></span></button>
     </nav>
 
     <script>
@@ -1463,7 +1463,15 @@
         });
 
         // Home screen shows one panel at a time; Edge Client is the default.
-        function showPanel(name) {
+        // The current panel is kept in the URL hash (#edge/#cloud/#logs),
+        // so refreshing stays on the same page instead of going home.
+        function panelFromHash() {
+            const name = (window.location.hash || '').replace('#', '');
+            return ['edge', 'cloud', 'logs'].includes(name) ? name : null;
+        }
+
+        function showPanel(name, options = {}) {
+            if (!['edge', 'cloud', 'logs'].includes(name)) name = 'edge';
             gid('panel-edge').style.display = name === 'edge' ? 'flex' : 'none';
             gid('panel-cloud').style.display = name === 'cloud' ? 'flex' : 'none';
             gid('panel-logs').style.display = name === 'logs' ? 'flex' : 'none';
@@ -1478,14 +1486,26 @@
                     el.scrollTop = el.scrollHeight;
                 });
             }
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            try { sessionStorage.setItem('currentPanel', name); } catch (e) { /* storage unavailable */ }
+            if (window.location.hash !== '#' + name) {
+                try {
+                    if (options.push) history.pushState(null, '', '#' + name);
+                    else history.replaceState(null, '', '#' + name);
+                } catch (e) { /* file:// etc.: sessionStorage above still restores it */ }
+            }
+            if (options.scroll !== false) window.scrollTo({ top: 0, behavior: 'smooth' });
         }
+
+        window.addEventListener('hashchange', () => {
+            const name = panelFromHash();
+            if (name) showPanel(name, { scroll: false });
+        });
 
         // Sidebar "Logs" button: close the sidebar, show logs on the main
         // screen, and ask for admin login first if not logged in.
         function openLogsPanel() {
             toggleLogsSidebar(false);
-            showPanel('logs');
+            showPanel('logs', { push: true });
             requestAdminForLogs();
         }
 
@@ -2096,7 +2116,41 @@
             } catch (err) { clientLog("Failed to generate keys from server.", "danger"); }
         }
 
-        let adminToken = sessionStorage.getItem('adminToken') || null;
+        // Admin login persists across refresh / new tab / browser restart
+        // (localStorage) until Lock is clicked or the token expires.
+        // Only the token is stored, never the typed username/password.
+        function loadAdminToken() {
+            try {
+                const token = localStorage.getItem('adminToken');
+                const expiry = Number(localStorage.getItem('adminTokenExpiry') || 0);
+                if (token && expiry > Date.now()) return token;
+                localStorage.removeItem('adminToken');
+                localStorage.removeItem('adminTokenExpiry');
+            } catch (e) { /* storage unavailable */ }
+            return null;
+        }
+
+        function saveAdminToken(token, expiresAtSeconds) {
+            adminToken = token;
+            try {
+                localStorage.setItem('adminToken', token);
+                localStorage.setItem('adminTokenExpiry',
+                    String(expiresAtSeconds ? expiresAtSeconds * 1000
+                        : Date.now() + 7 * 24 * 3600 * 1000));
+                sessionStorage.removeItem('adminToken');
+            } catch (e) { /* storage unavailable: login lasts this page only */ }
+        }
+
+        function clearAdminToken() {
+            adminToken = null;
+            try {
+                localStorage.removeItem('adminToken');
+                localStorage.removeItem('adminTokenExpiry');
+                sessionStorage.removeItem('adminToken');
+            } catch (e) { /* ignore */ }
+        }
+
+        let adminToken = loadAdminToken();
 
         // Clear any typed admin credentials from the DOM, so they don't
         // sit in the login / change-credentials inputs after a successful
@@ -2169,8 +2223,7 @@
                 });
                 const data = await res.json();
                 if (res.ok && data.success) {
-                    adminToken = data.token;
-                    sessionStorage.setItem('adminToken', adminToken);
+                    saveAdminToken(data.token, data.expires_at);
                     clearAdminCredentials();
                     toggleAdminLoginModal(false);
                     updateAdminUIState();
@@ -2187,8 +2240,7 @@
         }
 
         function logoutAdmin() {
-            adminToken = null;
-            sessionStorage.removeItem('adminToken');
+            clearAdminToken();
             clearAdminCredentials();
             toggleAdminLoginModal(false);
             toggleChangeCredsModal(false);
@@ -2530,7 +2582,9 @@
 
         window.addEventListener('load', () => {
             clearAdminCredentials();
-            showPanel('edge');
+            let savedPanel = null;
+            try { savedPanel = sessionStorage.getItem('currentPanel'); } catch (e) { /* ignore */ }
+            showPanel(panelFromHash() || savedPanel || 'edge', { scroll: false });
             updateAdminUIState();
             checkServerHealth(); fetchKeyPair(); updateConfusionMatrixUI(); loadFaceModels();
         });
