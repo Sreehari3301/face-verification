@@ -144,9 +144,27 @@ To prevent the server from seeing the query vector in plaintext, the architectur
 
 User PINs need 8+ characters. Admin sessions last 1 hour.
 
+## Decision service (current design)
+
+This replaces the flow described earlier in this file. The browser computes the face
+descriptor, encrypts the template with the decision service's public key, and never holds
+a private key. The server computes the encrypted distance; the decision service returns
+only match or no match.
+
+Run it apart from the matching server, with its own environment:
+
+```bash
+python -m decision.keygen            # store the two values on the decision service only
+DECISION_SECRET=... DECISION_KEY_P=... DECISION_KEY_Q=... uvicorn decision.app:app --port 8001
+DECISION_SECRET=... DECISION_URL=http://localhost:8001 uvicorn server.app:app --port 8000
+```
+
+Use HTTPS between them outside a private network. Without `DECISION_URL` the server holds
+the key itself: acceptable for a demo only.
+
 ## Known limitations
 
-* The client decides GRANTED or DENIED, so this is not access control.
-* There is no server-verified liveness check.
-* The server receives the raw image (`/api/embed`) and the plaintext query vector.
-* Script injection in the page could still use the stored key.
+* No server-verified liveness. Photos, replays and forged descriptors are not detected.
+* The matching server sees the plaintext query descriptor.
+* A malicious matching server can probe the decision service with chosen ciphertexts.
+* Benchmarks above were measured with the earlier 512-d FaceNet design.

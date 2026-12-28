@@ -3,6 +3,12 @@ import numpy as np
 
 
 class FaceEmbedder:
+    """
+    Lazy-loads the model on first use so importing this module doesn't
+    require torch/facenet-pytorch to be installed unless embeddings are
+    actually being extracted (keeps the crypto core testable standalone).
+    """
+
     def __init__(self, device: str = "cpu"):
         self.device = device
         self._mtcnn = None
@@ -21,6 +27,11 @@ class FaceEmbedder:
         self._has_ml = True
 
     def embed(self, pil_image) -> np.ndarray:
+        """
+        pil_image: PIL.Image (RGB)
+        Returns: 512-d L2-normalized numpy embedding, or raises ValueError
+        if no face was detected.
+        """
         self._load()
         face_tensor = self._mtcnn(pil_image)
         if face_tensor is None:
@@ -32,11 +43,13 @@ class FaceEmbedder:
         return emb / np.linalg.norm(emb)
 
     def embed_array(self, np_image_uint8: np.ndarray) -> np.ndarray:
+        """Convenience wrapper accepting an HxWx3 uint8 numpy array (e.g. from LFW)."""
         from PIL import Image
         pil_image = Image.fromarray(np_image_uint8)
         return self.embed(pil_image)
 
     def embed_cropped_array(self, cropped_np_uint8: np.ndarray) -> np.ndarray:
+        """Extracts FaceNet embedding from an already-cropped 160x160x3 uint8 face array, bypassing MTCNN."""
         self._load()
         face_tensor = self._torch.tensor(cropped_np_uint8, dtype=self._torch.float32).permute(2, 0, 1)
         face_tensor = (face_tensor - 127.5) / 128.0

@@ -1,3 +1,26 @@
+"""
+Ciphertext template storage.
+
+Why this exists: Vercel (and serverless generally) does not guarantee your
+process stays alive or that the next request hits the same instance. A
+plain Python dict, like the one in the original server/app.py, will
+silently lose every enrolled template on the next cold start or when a
+request lands on a different instance. This is a correctness bug, not a
+performance one -- enroll() would appear to succeed and then verify()
+would 404 unpredictably.
+
+This module stores the SAME kind of data either way: only ciphertext
+blobs and public key material. Swapping the backend does not change what
+the server can see -- it never sees plaintext or private key material in
+either mode.
+
+Local dev:  in-memory dict (fine, single process, you control the lifetime)
+Vercel:     Upstash Redis via REST API (what Vercel KV is backed by).
+            Set KV_REST_API_URL and KV_REST_API_TOKEN as environment
+            variables (Vercel sets these automatically once you attach a
+            KV store to your project -- see deployment steps in README).
+"""
+
 from __future__ import annotations
 import os
 import json

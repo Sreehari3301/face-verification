@@ -5,6 +5,7 @@ import hmac
 import logging
 import secrets
 import time
+import numpy as np
 from typing import Annotated, Optional
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,7 @@ from phe import paillier
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from edge.paillier_protocol import PaillierServer
+from server.decision_client import get_decider
 from server.template_store import get_store, serialize_template, deserialize_template
 
 app = FastAPI(title="Zero-Trust Facial Verification Server")
@@ -38,7 +40,7 @@ if _ALLOWED_ORIGINS:
     )
 
 MAX_BODY_BYTES = 3_000_000
-EMBEDDING_DIM = 512
+EMBEDDING_DIMS = (128, 512)
 _CSP = (
     "default-src 'self'; "
     "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
@@ -198,8 +200,8 @@ Component = Annotated[float, Field(ge=-1.01, le=1.01, allow_inf_nan=False)]
 
 class EnrollRequest(BaseModel):
     user_id: str = Field(pattern=USER_ID_PATTERN)
-    public_key_n: int
-    enc_vector: list[Cipher] = Field(min_length=EMBEDDING_DIM, max_length=EMBEDDING_DIM)
+    public_key_n: str = Field(pattern=r"^[0-9]{300,620}$")
+    enc_vector: list[Cipher] = Field(min_length=128, max_length=512)
     enc_norm_sq: Cipher
     password: str = Field(min_length=8, max_length=128)
     invite_code: str = Field(default="", max_length=128)
@@ -207,30 +209,8 @@ class EnrollRequest(BaseModel):
 
 class VerifyRequest(BaseModel):
     user_id: str = Field(pattern=USER_ID_PATTERN)
-    # Quantized server-side. The server sees this in plaintext.
-    query_plain: list[Component] = Field(min_length=EMBEDDING_DIM, max_length=EMBEDDING_DIM)
-
-
-EMBEDDER = None
-
-def get_embedder():
-    global EMBEDDER
-    if EMBEDDER is None:
-        from edge.embedding import FaceEmbedder
-        EMBEDDER = FaceEmbedder()
-    return EMBEDDER
-
-
-class EmbedBase64Request(BaseModel):
-    image_base64: str = Field(max_length=2_800_000)
-
-
-class ClientEnrollRequest(EnrollRequest):
-    public_key_n: str = Field(pattern=r"^[0-9]{300,620}$")
-
-
-class UnpackRequest(BaseModel):
-    enc_distance_sq: Cipher
+    # An embedding, never an image. The matching server sees it in plaintext.
+    query_plain: list[Component] = Field(min_length=128, max_length=512)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -240,66 +220,6 @@ def read_root():
     with open(file_path, "r", encoding="utf-8") as f:
         html_content = f.read()
     return HTMLResponse(content=html_content)
-
-
-@app.post("/api/embed", dependencies=[rate_limit("embed", 10)])
-def extract_embedding_base64(req: EmbedBase64Request):
-    try:
-        import base64
-        from PIL import Image
-        import io
-        
-        data = req.image_base64
-        if "," in data:
-            data = data.split(",")[1]
-        img_bytes = base64.b64decode(data)
-        opened = Image.open(io.BytesIO(img_bytes))
-        if opened.width * opened.height > 4_000_000:
-            raise ValueError("Image too large")
-        image = opened.convert("RGB")
-        
-        embedder = get_embedder()
-        emb = embedder.embed(image)
-        return {"embedding": emb.tolist()}
-    except ModuleNotFoundError as e:
-        raise HTTPException(
-            status_code=501,
-            detail="Face recognition is not available on this server."
-        )
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid image or no face detected.")
-    except Exception:
-        raise _server_error("Embedding extraction")
-
-
-@app.post("/api/client/enroll", dependencies=[rate_limit("enroll", 10)])
-def client_enroll(req: ClientEnrollRequest):
-    try:
-        user_key = f"template:{req.user_id}"
-        existing_raw = STORE.get(user_key)
-
-        _check_overwrite(req.user_id, existing_raw, req.password, req.invite_code)
-        pw_hash = _hash_password(req.password)
-
-        pub_n = _valid_modulus(int(req.public_key_n))
-        public_key = paillier.PaillierPublicKey(n=pub_n)
-        
-        enc_vector_b64 = []
-        for c_str in req.enc_vector:
-            enc_num = paillier.EncryptedNumber(public_key, int(c_str), 0)
-            enc_vector_b64.append(_serialize_encrypted_number(enc_num, public_key))
-            
-        enc_norm_sq_num = paillier.EncryptedNumber(public_key, int(req.enc_norm_sq), 0)
-        enc_norm_sq_b64 = _serialize_encrypted_number(enc_norm_sq_num, public_key)
-        
-        template_json = serialize_template(enc_vector_b64, enc_norm_sq_b64, pub_n, pw_hash)
-        STORE.set(user_key, template_json)
-            
-        return {"status": "enrolled", "user_id": req.user_id, "dims": len(req.enc_vector)}
-    except HTTPException as e:
-        raise e
-    except Exception:
-        raise _server_error("Enrollment")
 
 
 # Admin auth: no default password. Sessions are random tokens in an HttpOnly
@@ -414,75 +334,78 @@ def clear_db():
     return {"status": "cleared"}
 
 
-@app.post("/api/client/unpack_distance", dependencies=[rate_limit("unpack", 30)])
-def unpack_distance(req: UnpackRequest):
-    try:
-        enc_num = _deserialize_encrypted_number(req.enc_distance_sq)
-        return {"ciphertext": str(enc_num.ciphertext())}
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid ciphertext payload.")
-    except Exception:
-        raise _server_error("Unpacking distance")
+VERIFIED_COOKIE = "verified_session"
+VERIFIED_SECONDS = 300
 
 
+@app.get("/api/public-key")
+def public_key():
+    return {"n": str(get_decider().public_n())}
 
-@app.post("/enroll", dependencies=[rate_limit("enroll", 10)])
+
+@app.post("/api/enroll", dependencies=[rate_limit("enroll", 10)])
 def enroll(req: EnrollRequest):
-    """Stores a ciphertext template. Server never sees a raw embedding here."""
-    try:
-        user_key = f"template:{req.user_id}"
-        existing_raw = STORE.get(user_key)
-
-        _check_overwrite(req.user_id, existing_raw, req.password, req.invite_code)
-        _valid_modulus(req.public_key_n)
-        pw_hash = _hash_password(req.password)
-
-        template_json = serialize_template(req.enc_vector, req.enc_norm_sq, req.public_key_n, pw_hash)
-        STORE.set(user_key, template_json)
-
-        return {"status": "enrolled", "user_id": req.user_id, "dims": len(req.enc_vector)}
-    except HTTPException as e:
-        raise e
-    except Exception:
-        raise _server_error("Enrollment")
-
+    """Store a template encrypted under the decision service's public key."""
+    if len(req.enc_vector) not in EMBEDDING_DIMS:
+        raise HTTPException(status_code=422, detail="Unsupported embedding size.")
+    n = get_decider().public_n()
+    if req.public_key_n != str(n):
+        raise HTTPException(status_code=409, detail="Public key changed. Reload the page.")
+    values = req.enc_vector + [req.enc_norm_sq]
+    if not all(v.isascii() and v.isdigit() and 0 < int(v) < n * n for v in values):
+        raise HTTPException(status_code=422, detail="Invalid ciphertext.")
+    key = f"template:{req.user_id}"
+    _check_overwrite(req.user_id, STORE.get(key), req.password, req.invite_code)
+    STORE.set(key, serialize_template(req.enc_vector, req.enc_norm_sq, n, _hash_password(req.password)))
+    return {"status": "enrolled", "user_id": req.user_id, "dims": len(req.enc_vector)}
 
 
 @app.post("/verify", dependencies=[rate_limit("verify", 20)])
-def verify(req: VerifyRequest):
-    """
-    Computes Enc(||enrolled - query||^2) and returns it to the client.
-    The server never decrypts this value and never learns the match/no-match
-    outcome -- that decision happens client-side after decryption.
-    """
+def verify(req: VerifyRequest, request: Request, response: Response):
+    """Compute the encrypted distance; the decision service decides."""
+    if STORE.incr(f"rate:verify-user:{req.user_id}", 60) > 10:
+        raise HTTPException(status_code=429, detail="Too many attempts for this user.")
+    raw = STORE.get(f"template:{req.user_id}")
+    if raw is None:
+        raise HTTPException(status_code=404, detail="No enrolled template for this user.")
+    template = deserialize_template(raw)
+    decider = get_decider()
+    n = decider.public_n()
+    if int(template["public_key_n"]) != n:
+        raise HTTPException(status_code=409, detail="Template uses an old key. Enroll again.")
+    dim = len(template["enc_vector"])
+    if len(req.query_plain) != dim:
+        raise HTTPException(status_code=409, detail="Template uses another face model. Enroll again.")
     try:
-        raw = STORE.get(f"template:{req.user_id}")
-        if raw is None:
-            raise HTTPException(status_code=404, detail="No enrolled template for user_id")
-
-        template = deserialize_template(raw)
-        public_key = paillier.PaillierPublicKey(n=template["public_key_n"])
-        enc_vector = [_deserialize_encrypted_number(c) for c in template["enc_vector"]]
-        enc_norm_sq = _deserialize_encrypted_number(template["enc_norm_sq"])
-        server = PaillierServer(public_key)
-
-        import numpy as np
-        query_arr = np.array(req.query_plain, dtype=np.float64)
-
-        enc_dist_sq = server.homomorphic_distance_sq(
-            {"enc_vector": enc_vector, "enc_norm_sq": enc_norm_sq},
-            query_arr,
-        )
-
-        return {
-            "enc_distance_sq": _serialize_encrypted_number(enc_dist_sq, public_key),
-            "public_key_n": str(public_key.n),
+        pk = paillier.PaillierPublicKey(n=n)
+        enrolled = {
+            "enc_vector": [paillier.EncryptedNumber(pk, int(c), 0) for c in template["enc_vector"]],
+            "enc_norm_sq": paillier.EncryptedNumber(pk, int(template["enc_norm_sq"]), 0),
         }
-    except HTTPException as e:
-        raise e
+        distance = PaillierServer(pk).homomorphic_distance_sq(enrolled, np.array(req.query_plain))
+        match = decider.decide(distance.ciphertext(), dim)  # ciphertext() re-randomizes
     except Exception:
         raise _server_error("Verification")
+    if match:
+        token = secrets.token_urlsafe(32)
+        STORE.set("verified:" + hashlib.sha256(token.encode()).hexdigest(), req.user_id, VERIFIED_SECONDS)
+        local = request.url.hostname in ("localhost", "127.0.0.1", "testserver")
+        response.set_cookie(VERIFIED_COOKIE, token, max_age=VERIFIED_SECONDS,
+                            httponly=True, samesite="strict", secure=not local)
+    else:
+        response.delete_cookie(VERIFIED_COOKIE)
+    return {"match": match}
 
+
+@app.get("/api/me")
+def me(verified_session: Optional[str] = Cookie(None)):
+    """Protected resources must check this on the server, not in the browser."""
+    user = None
+    if verified_session:
+        user = STORE.get("verified:" + hashlib.sha256(verified_session.encode()).hexdigest())
+    if not user or STORE.get(f"template:{user}") is None:
+        raise HTTPException(status_code=401, detail="Not verified.")
+    return {"user_id": user}
 
 
 @app.get("/health")

@@ -1,3 +1,4 @@
+"""API security tests. Run: python tests/test_api.py"""
 import os
 import sys
 
@@ -8,13 +9,13 @@ from fastapi.testclient import TestClient
 from server.app import app, STORE
 
 c = TestClient(app)
-N = str((1 << 1023) + 1)
+N = c.get("/api/public-key").json()["n"]
 
 
 def enroll(user, pin="correct-pin", **extra):
-    STORE_body = {"user_id": user, "public_key_n": N, "enc_vector": ["1"] * 512,
+    STORE_body = {"user_id": user, "public_key_n": N, "enc_vector": ["1"] * 128,
                   "enc_norm_sq": "1", "password": pin, **extra}
-    return c.post("/api/client/enroll", json=STORE_body).status_code
+    return c.post("/api/enroll", json=STORE_body).status_code
 
 
 def reset_rates():
@@ -22,11 +23,30 @@ def reset_rates():
         STORE.delete(key)
 
 
+def check_decision():
+    """The server decides: same vector matches, a different one does not."""
+    from phe import paillier
+    pk = paillier.PaillierPublicKey(int(N))
+    q = [1_000_000] + [0] * 127
+    body = {"user_id": "face", "public_key_n": N, "password": "correct-pin",
+            "enc_vector": [str(pk.encrypt(x).ciphertext()) for x in q],
+            "enc_norm_sq": str(pk.encrypt(10 ** 12).ciphertext())}
+    assert c.post("/api/enroll", json=body).status_code == 200
+    other = [0.0, 1.0] + [0.0] * 126
+    assert c.post("/verify", json={"user_id": "face", "query_plain": other}).json() == {"match": False}
+    assert c.get("/api/me").status_code == 401
+    same = [1.0] + [0.0] * 127
+    assert c.post("/verify", json={"user_id": "face", "query_plain": same}).json() == {"match": True}
+    assert c.get("/api/me").json() == {"user_id": "face"}
+    reset_rates()
+
+
 def run_test():
+    check_decision()
     assert enroll("x/../../flushdb") == 422
     assert enroll("bob", "short") == 422
     assert enroll("bob", enc_vector=["1"]) == 422
-    assert enroll("bob", public_key_n="1" * 310 + "2") == 400
+    assert enroll("bob", public_key_n="1" * 310) == 409
     reset_rates()
 
     os.environ["ENROLL_CODE"] = "invite"
