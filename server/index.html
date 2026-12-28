@@ -8,7 +8,7 @@
     <link
         href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
         rel="stylesheet">
-    <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js" integrity="sha384-gzn2n++arkvyhdNLmUf1s6F5NZ8iAbZ7FhIt+Zw7Jlf1n/vNTmZ3+cYr7S4ogyco" crossorigin="anonymous"></script>
     <style>
         :root {
             --bg-primary: #0a0b10;
@@ -1210,6 +1210,7 @@
                     <div class="input-group" id="group-password" style="display:none;">
                         <label for="action-password" id="label-password">Security PIN</label>
                         <input type="password" id="action-password" placeholder="Enter PIN">
+                        <input type="password" id="action-invite" placeholder="Invite code (only if required)">
                     </div>
                 </div>
                 <div class="capture-controls" style="margin-top:.5rem;">
@@ -1347,7 +1348,7 @@
         let isUpdateMode = false, lastEnteredUsername = "";
         let lastCaptureFaceConfirmed = false;
         let modelsReady = false;
-        const MODEL_URL = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@master/weights';
+        const MODEL_URL = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@a86f011d72124e5fb93e59d5c4ab98f699dd5c9c/weights';
 
         const PRESETS = {
             alice: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160"><rect width="100%" height="100%" fill="%231e1e2f"/><circle cx="80" cy="75" r="35" fill="%23fbcfe8"/><path d="M40 135c0-20 20-30 40-30s40 10 40 30" fill="%23fbcfe8"/><path d="M50 70c0 0 10-15 30-15s30 15 30 15" stroke="%23db2777" stroke-width="6" fill="none"/><circle cx="70" cy="75" r="4" fill="%231e1e2f"/><circle cx="90" cy="75" r="4" fill="%231e1e2f"/><path d="M72 90q8 4 16 0" stroke="%23db2777" stroke-width="3" fill="none"/></svg>`,
@@ -1578,6 +1579,7 @@
             setDisplay('photo-confirm-card', 'none');
             gid('action-username').value = '';
             gid('action-password').value = '';
+            gid('action-invite').value = '';
             setDisplay('group-password', 'none');
             setDisplay('btn-proceed', 'block');
             setDisplay('btn-save-enroll', 'none');
@@ -2084,7 +2086,7 @@
             const usernameInput = gid('action-username'), passwordInput = gid('action-password');
             const userId = usernameInput.value.trim(), password = passwordInput.value;
             if (!userId) { showPopup("Please enter a username.", 'warning', { onClose: () => usernameInput.focus() }); return; }
-            if (password.length < 4) { showPopup("PIN must be at least 4 characters.", 'warning', { onClose: () => passwordInput.focus() }); return; }
+            if (password.length < 8) { showPopup("PIN must be at least 8 characters.", 'warning', { onClose: () => passwordInput.focus() }); return; }
             gid('user-id').value = userId; gid('user-pw').value = password;
             await runEnroll();
         }
@@ -2145,6 +2147,34 @@
             }
         }
 
+        // p and q are stored encrypted under a non-extractable AES key.
+        function idb(mode, action) {
+            return new Promise((resolve, reject) => {
+                const open = indexedDB.open('face-verification', 1);
+                open.onupgradeneeded = () => open.result.createObjectStore('keys');
+                open.onerror = () => reject(open.error);
+                open.onsuccess = () => {
+                    const tx = open.result.transaction('keys', mode), req = action(tx.objectStore('keys'));
+                    tx.oncomplete = () => { open.result.close(); resolve(req.result); };
+                    tx.onabort = () => { open.result.close(); reject(tx.error); };
+                };
+            });
+        }
+
+        async function loadKey(slot) {
+            const saved = await idb('readonly', s => s.get(slot));
+            if (!saved) return null;
+            const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: saved.iv }, saved.wrapper, saved.data);
+            return JSON.parse(new TextDecoder().decode(plain));
+        }
+
+        async function saveKey(slot, value) {
+            const wrapper = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, wrapper, new TextEncoder().encode(JSON.stringify(value)));
+            await idb('readwrite', s => s.put({ wrapper, iv, data }, slot));
+        }
+
         let keyRequest = 0;
         async function fetchKeyPair() {
             const size = Number(gid('key-size').value), request = ++keyRequest;
@@ -2152,8 +2182,10 @@
             public_key_n = private_key_p = private_key_q = null;
             validateActionButtons();
             try {
-                let saved = null;
-                try { saved = JSON.parse(localStorage.getItem(slot)); } catch (e) { /* no saved key */ }
+                // Move a key saved in plaintext by the previous version.
+                const old = localStorage.getItem(slot);
+                if (old) { await saveKey(slot, JSON.parse(old)); localStorage.removeItem(slot); }
+                const saved = await loadKey(slot);
                 let p, q;
                 if (saved) {
                     p = BigInt(saved.p); q = BigInt(saved.q);
@@ -2164,7 +2196,7 @@
                 }
                 if (request !== keyRequest) return;
                 if (!saved) {
-                    try { localStorage.setItem(slot, JSON.stringify({ p: p.toString(), q: q.toString() })); }
+                    try { await saveKey(slot, { p: p.toString(), q: q.toString() }); }
                     catch (e) { clientLog("Key could not be saved. Enrollment will not survive a reload.", "danger"); }
                 }
                 private_key_p = p; private_key_q = q; public_key_n = p * q;
@@ -2173,41 +2205,18 @@
             } catch (err) { clientLog(`Key generation failed: ${err.message}`, "danger"); }
         }
 
-        // Admin login persists across refresh / new tab / browser restart
-        // (localStorage) until Lock is clicked or the token expires.
-        // Only the token is stored, never the typed username/password.
-        function loadAdminToken() {
-            try {
-                const token = localStorage.getItem('adminToken');
-                const expiry = Number(localStorage.getItem('adminTokenExpiry') || 0);
-                if (token && expiry > Date.now()) return token;
-                localStorage.removeItem('adminToken');
-                localStorage.removeItem('adminTokenExpiry');
-            } catch (e) { /* storage unavailable */ }
-            return null;
-        }
+        // The session lives in an HttpOnly cookie that scripts cannot read.
+        // adminToken is only a logged-in flag for the UI.
+        let adminToken = null;
+        localStorage.removeItem('adminToken');
+        localStorage.removeItem('adminTokenExpiry');
 
-        function saveAdminToken(token, expiresAtSeconds) {
-            adminToken = token;
-            try {
-                localStorage.setItem('adminToken', token);
-                localStorage.setItem('adminTokenExpiry',
-                    String(expiresAtSeconds ? expiresAtSeconds * 1000
-                        : Date.now() + 7 * 24 * 3600 * 1000));
-                sessionStorage.removeItem('adminToken');
-            } catch (e) { /* storage unavailable: login lasts this page only */ }
+        async function restoreAdminSession() {
+            const res = await fetch(`${serverUrl}/api/admin/session`);
+            adminToken = res.ok ? true : null;
+            updateAdminUIState();
+            refreshDatabaseView();
         }
-
-        function clearAdminToken() {
-            adminToken = null;
-            try {
-                localStorage.removeItem('adminToken');
-                localStorage.removeItem('adminTokenExpiry');
-                sessionStorage.removeItem('adminToken');
-            } catch (e) { /* ignore */ }
-        }
-
-        let adminToken = loadAdminToken();
 
         // Clear any typed admin credentials from the DOM, so they don't
         // sit in the login / change-credentials inputs after a successful
@@ -2245,8 +2254,7 @@
                 const res = await fetch(`${serverUrl}/api/admin/change-credentials`, {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json',
-                        'X-Admin-Token': adminToken
+                        'Content-Type': 'application/json'
                     },
                     body: JSON.stringify({ new_username, new_password })
                 });
@@ -2254,7 +2262,8 @@
                 if (res.ok && data.success) {
                     showPopup(`Admin credentials updated! New Username: '${data.username}'`, 'success');
                     toggleChangeCredsModal(false);
-                    clientLog(`Admin credentials updated successfully. Username: '${data.username}'.`, "success");
+                    clientLog(`Admin credentials updated. Log in again.`, "success");
+                    await logoutAdmin();
                 } else {
                     showPopup(data.detail || "Failed to update credentials.", 'error');
                 }
@@ -2280,7 +2289,7 @@
                 });
                 const data = await res.json();
                 if (res.ok && data.success) {
-                    saveAdminToken(data.token, data.expires_at);
+                    adminToken = true;
                     clearAdminCredentials();
                     toggleAdminLoginModal(false);
                     updateAdminUIState();
@@ -2296,8 +2305,9 @@
             }
         }
 
-        function logoutAdmin() {
-            clearAdminToken();
+        async function logoutAdmin() {
+            adminToken = null;
+            fetch(`${serverUrl}/api/admin/logout`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
             clearAdminCredentials();
             toggleAdminLoginModal(false);
             toggleChangeCredsModal(false);
@@ -2337,8 +2347,7 @@
             if (!(await showConfirmPopup(`Are you sure you want to delete the biometric template for user '${userId}'?`, 'Delete'))) return;
             try {
                 const res = await fetch(`${serverUrl}/api/client/delete/${encodeURIComponent(userId)}`, {
-                    method: 'DELETE',
-                    headers: { 'X-Admin-Token': adminToken }
+                    method: 'DELETE'
                 });
                 if (!res.ok) {
                     const err = await res.json();
@@ -2370,7 +2379,6 @@
             try {
                 const healthData = await fetch(`${serverUrl}/health`).then(r => r.json()).catch(() => ({ enrolled_users: 0 }));
                 const usersData = await fetch(`${serverUrl}/api/users`, {
-                    headers: { 'X-Admin-Token': adminToken }
                 }).then(r => {
                     if (r.status === 401) { logoutAdmin(); throw new Error("Unauthorized"); }
                     return r.json();
@@ -2548,9 +2556,9 @@
                 serverLog(`[Request] Incoming POST /api/client/enroll for user ID: '${userId}'`);
                 const res = await fetch(`${serverUrl}/api/client/enroll`, {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ user_id: userId, public_key_n: public_key_n.toString(), enc_vector: enrolled.enc_vector, enc_norm_sq: enrolled.enc_norm_sq, password })
+                    body: JSON.stringify({ user_id: userId, public_key_n: public_key_n.toString(), enc_vector: enrolled.enc_vector, enc_norm_sq: enrolled.enc_norm_sq, password, invite_code: gid('action-invite').value })
                 });
-                if (!res.ok) { const e = await res.json(); throw new Error(typeof e.detail === "string" ? e.detail : "Invalid username or PIN (name: letters, numbers, _ -; PIN: 4+ characters)."); }
+                if (!res.ok) { const e = await res.json(); throw new Error(typeof e.detail === "string" ? e.detail : "Invalid username or PIN (name: letters, numbers, _ -; PIN: 8+ characters)."); }
                 clientLog("Cloud database successfully enrolled new user template!", "success");
                 serverLog(`[Success] Template stored under key 'template:${userId}'. Count = ${parseInt(gid('db-count').textContent) + 1}`, "success");
                 gid('result-box').className = 'result-container';
@@ -2657,7 +2665,7 @@
             showPanel(panelFromHash() || savedPanel || 'edge', { scroll: false });
             updateAdminUIState();
             gid('key-size').addEventListener('change', fetchKeyPair);
-            checkServerHealth(); fetchKeyPair(); updateConfusionMatrixUI(); loadFaceModels();
+            checkServerHealth(); restoreAdminSession(); fetchKeyPair(); updateConfusionMatrixUI(); loadFaceModels();
         });
         // Back/forward-cache restores can bring back typed form values.
         window.addEventListener('pageshow', clearAdminCredentials);

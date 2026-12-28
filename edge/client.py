@@ -16,14 +16,6 @@ from edge.perturbation import CalibratedNoisePerturbation
 class EdgeVerificationClient:
     def __init__(self, server_url: str = "http://localhost:8000", epsilon: float = 0.05,
                  key_length: int = 1024, threshold_dist_sq: float = 0.6):
-        """
-        key_length defaults to 1024 (not 2048) for interactive/dev use --
-        2048-bit keys are the production-safe choice but cost ~40-50s per
-        embedding encryption on CPU (measured in tests/test_paillier_protocol.py).
-        Use 2048 for the final security writeup and latency benchmarks;
-        use 1024 while iterating on the rest of the pipeline so you're not
-        waiting a minute per verification during development.
-        """
         self.server_url = server_url.rstrip("/")
         self.crypto = PaillierClient(key_length=key_length)
         self.perturb = CalibratedNoisePerturbation(epsilon=epsilon)

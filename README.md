@@ -133,3 +133,20 @@ The server contains no heavy PyTorch/ML code in its dependencies, meaning it bui
 To prevent the server from seeing the query vector in plaintext, the architecture can be upgraded to:
 * **CKKS via TenSEAL:** Supports native ciphertext-ciphertext multiplication.
 * **Result:** Allows the client to encrypt both the enrolled template *and* the probe query embedding, computing the distance homomorphically on two ciphertexts without revealing any plaintext values to the server.
+
+## Security settings
+
+| Variable | Purpose |
+| :--- | :--- |
+| `ADMIN_PASSWORD` | Enables admin login. |
+| `ENROLL_CODE` | If set, new usernames need this invite code. |
+| `ALLOWED_ORIGINS` | Exact cross-origin callers. Default: same origin only. |
+
+User PINs need 8+ characters. Admin sessions last 1 hour.
+
+## Known limitations
+
+* The client decides GRANTED or DENIED, so this is not access control.
+* There is no server-verified liveness check.
+* The server receives the raw image (`/api/embed`) and the plaintext query vector.
+* Script injection in the page could still use the stored key.

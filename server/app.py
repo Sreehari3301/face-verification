@@ -5,11 +5,12 @@ import hmac
 import logging
 import secrets
 import time
-from typing import Dict
+from typing import Annotated, Optional
 
 logger = logging.getLogger(__name__)
 
-from fastapi import FastAPI, HTTPException, Path
+from fastapi import Cookie, Depends, FastAPI, HTTPException, Path, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
@@ -22,22 +23,47 @@ from server.template_store import get_store, serialize_template, deserialize_tem
 
 app = FastAPI(title="Zero-Trust Facial Verification Server")
 
-# SECURITY FIX: never combine allow_origins=["*"] with
-# allow_credentials=True (browsers ignore it, and it invites credential
-# leakage). Origins are configurable via ALLOWED_ORIGINS (comma-separated);
-# the dashboard is served from the same origin, so "*" with no credentials
-# is the safe default for local/Vercel use. Set ALLOWED_ORIGINS in
-# production to the exact dashboard origin(s).
+# Same-origin only unless ALLOWED_ORIGINS names exact origins.
 _ALLOWED_ORIGINS = [
-    o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()
+    o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",")
+    if o.strip() and o.strip() != "*"
 ]
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_ALLOWED_ORIGINS,
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+if _ALLOWED_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_ALLOWED_ORIGINS,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Content-Type"],
+    )
+
+MAX_BODY_BYTES = 3_000_000
+EMBEDDING_DIM = 512
+_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src https://fonts.gstatic.com; img-src 'self' data: blob:; "
+    "media-src 'self' blob:; connect-src 'self' data: https://cdn.jsdelivr.net; "
+    "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 )
+
+
+@app.middleware("http")
+async def harden(request: Request, call_next):
+    if request.method == "POST":
+        length = request.headers.get("content-length", "")
+        if not length.isdigit():
+            return JSONResponse({"detail": "Content-Length required"}, status_code=411)
+        if int(length) > MAX_BODY_BYTES:
+            return JSONResponse({"detail": "Request too large"}, status_code=413)
+    response = await call_next(request)
+    response.headers["Content-Security-Policy"] = _CSP
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return response
+
 
 # Pluggable store: in-memory locally, Upstash Redis (Vercel KV) in production.
 # See server/template_store.py for why a plain dict breaks on serverless.
@@ -48,13 +74,48 @@ STORE = get_store()
 USER_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 
 
-def _check_overwrite(existing_raw: str | None, password: str) -> None:
-    """An existing template can be replaced only with its own PIN."""
+def _check_overwrite(user_id: str, existing_raw: str | None, password: str, invite_code: str) -> None:
+    """New names need the invite code (if set). Replacing needs the PIN."""
     if not existing_raw:
+        required = os.getenv("ENROLL_CODE")
+        if required and not hmac.compare_digest(invite_code.encode(), required.encode()):
+            raise HTTPException(status_code=403, detail="A valid invite code is required to enroll.")
         return
-    stored_hash = deserialize_template(existing_raw).get("password_hash")
-    if not _verify_password(password, stored_hash):
+    fail_key = f"pinfail:{user_id}"
+    if int(STORE.get(fail_key) or 0) >= PIN_MAX_FAILURES:
+        raise HTTPException(status_code=429, detail="Too many wrong PINs. Try again later.")
+    if not _verify_password(password, deserialize_template(existing_raw).get("password_hash")):
+        STORE.incr(fail_key, PIN_LOCK_SECONDS)
         raise HTTPException(status_code=403, detail="Incorrect PIN. Cannot overwrite existing template.")
+
+
+def _client_ip(request: Request) -> str:
+    # Vercel overwrites X-Forwarded-For; elsewhere the header can be forged.
+    if os.getenv("VERCEL"):
+        return request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def rate_limit(name: str, limit: int, window: int = 60):
+    def check(request: Request):
+        if STORE.incr(f"rate:{name}:{_client_ip(request)}", window) > limit:
+            raise HTTPException(status_code=429, detail="Too many requests. Try again later.")
+    return Depends(check)
+
+
+def _server_error(what: str) -> HTTPException:
+    logger.exception("%s failed", what)
+    return HTTPException(status_code=500, detail=f"{what} failed.")
+
+
+def _valid_modulus(n: int) -> int:
+    if n <= 0 or n % 2 == 0 or n.bit_length() not in (1024, 2048):
+        raise HTTPException(status_code=400, detail="Public key must be 1024 or 2048 bits.")
+    return n
+
+
+PIN_MAX_FAILURES = 5
+PIN_LOCK_SECONDS = 15 * 60
 
 
 def _serialize_encrypted_number(enc_num, public_key) -> str:
@@ -131,24 +192,23 @@ def _verify_password(password: str, stored_hash: str | None) -> bool:
 
 
 
+Cipher = Annotated[str, Field(max_length=4000)]
+Component = Annotated[float, Field(ge=-1.01, le=1.01, allow_inf_nan=False)]
+
+
 class EnrollRequest(BaseModel):
     user_id: str = Field(pattern=USER_ID_PATTERN)
     public_key_n: int
-    enc_vector: list[str]   # base64-serialized EncryptedNumbers
-    enc_norm_sq: str        # base64-serialized EncryptedNumber
-    password: str = Field(min_length=4)
-
+    enc_vector: list[Cipher] = Field(min_length=EMBEDDING_DIM, max_length=EMBEDDING_DIM)
+    enc_norm_sq: Cipher
+    password: str = Field(min_length=8, max_length=128)
+    invite_code: str = Field(default="", max_length=128)
 
 
 class VerifyRequest(BaseModel):
     user_id: str = Field(pattern=USER_ID_PATTERN)
-    # Raw (float) query embedding. The server-side PaillierServer quantizes
-    # this internally via edge.paillier_protocol.quantize(), using the same
-    # SCALE constant the client used at enrollment -- both sides must agree
-    # on SCALE or the homomorphic result will be wrong. See threat-model note
-    # in edge/paillier_protocol.py: this is the plaintext data the server
-    # legitimately sees under this protocol variant.
-    query_plain: list[float]
+    # Quantized server-side. The server sees this in plaintext.
+    query_plain: list[Component] = Field(min_length=EMBEDDING_DIM, max_length=EMBEDDING_DIM)
 
 
 EMBEDDER = None
@@ -162,20 +222,15 @@ def get_embedder():
 
 
 class EmbedBase64Request(BaseModel):
-    image_base64: str
+    image_base64: str = Field(max_length=2_800_000)
 
 
-class ClientEnrollRequest(BaseModel):
-    user_id: str = Field(pattern=USER_ID_PATTERN)
-    public_key_n: str
-    enc_vector: list[str]
-    enc_norm_sq: str
-    password: str = Field(min_length=4)
-
+class ClientEnrollRequest(EnrollRequest):
+    public_key_n: str = Field(pattern=r"^[0-9]{300,620}$")
 
 
 class UnpackRequest(BaseModel):
-    enc_distance_sq: str
+    enc_distance_sq: Cipher
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -187,7 +242,7 @@ def read_root():
     return HTMLResponse(content=html_content)
 
 
-@app.post("/api/embed")
+@app.post("/api/embed", dependencies=[rate_limit("embed", 10)])
 def extract_embedding_base64(req: EmbedBase64Request):
     try:
         import base64
@@ -198,7 +253,10 @@ def extract_embedding_base64(req: EmbedBase64Request):
         if "," in data:
             data = data.split(",")[1]
         img_bytes = base64.b64decode(data)
-        image = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+        opened = Image.open(io.BytesIO(img_bytes))
+        if opened.width * opened.height > 4_000_000:
+            raise ValueError("Image too large")
+        image = opened.convert("RGB")
         
         embedder = get_embedder()
         emb = embedder.embed(image)
@@ -206,24 +264,24 @@ def extract_embedding_base64(req: EmbedBase64Request):
     except ModuleNotFoundError as e:
         raise HTTPException(
             status_code=501,
-            detail=f"Server-side embedding is omitted in serverless build (PyTorch disabled for lightweight Vercel deployment). Client-side embedding is used: {str(e)}"
+            detail="Face recognition is not available on this server."
         )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Embedding extraction failed: {str(e)}")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid image or no face detected.")
+    except Exception:
+        raise _server_error("Embedding extraction")
 
 
-@app.post("/api/client/enroll")
+@app.post("/api/client/enroll", dependencies=[rate_limit("enroll", 10)])
 def client_enroll(req: ClientEnrollRequest):
     try:
         user_key = f"template:{req.user_id}"
         existing_raw = STORE.get(user_key)
 
-        _check_overwrite(existing_raw, req.password)
+        _check_overwrite(req.user_id, existing_raw, req.password, req.invite_code)
         pw_hash = _hash_password(req.password)
 
-        pub_n = int(req.public_key_n)
+        pub_n = _valid_modulus(int(req.public_key_n))
         public_key = paillier.PaillierPublicKey(n=pub_n)
         
         enc_vector_b64 = []
@@ -236,36 +294,16 @@ def client_enroll(req: ClientEnrollRequest):
         
         template_json = serialize_template(enc_vector_b64, enc_norm_sq_b64, pub_n, pw_hash)
         STORE.set(user_key, template_json)
-        if hasattr(STORE, "increment_count") and not existing_raw:
-            STORE.increment_count()
             
         return {"status": "enrolled", "user_id": req.user_id, "dims": len(req.enc_vector)}
     except HTTPException as e:
         raise e
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Enrollment failed on server: {str(e)}")
+    except Exception:
+        raise _server_error("Enrollment")
 
 
-from typing import Optional
-from fastapi import Header
-
-# SECURITY FIX (admin auth):
-# - No default password. The old default was admin/admin123, published
-#   in the UI itself. Set ADMIN_USER / ADMIN_PASSWORD in the environment
-#   (Vercel: project Settings -> Environment Variables). If
-#   ADMIN_PASSWORD is not set, a random 32-byte password is generated at
-#   startup, never shown anywhere, and admin login is otherwise
-#   unusable -- there is no password an attacker can guess.
-# - The hardcoded "dev-admin-token" bypass is removed. It let anyone
-#   list/delete every enrolled user and wipe the DB with one header.
-# - Tokens are HMAC-signed and stateless (expiry + nonce + signature),
-#   so a login survives page refresh, server restart, and serverless
-#   cold starts until it expires (7 days) or the user locks it in the
-#   UI. The signing secret comes from ADMIN_TOKEN_SECRET, falling back
-#   to ADMIN_PASSWORD; rotate either to invalidate every token.
-#   Change-credentials below is still only in-memory (see note).
+# Admin auth: no default password. Sessions are random tokens in an HttpOnly
+# cookie, stored server-side so logout revokes them.
 ADMIN_USER = os.getenv("ADMIN_USER", "admin")
 _ADMIN_PASSWORD_FROM_ENV = os.getenv("ADMIN_PASSWORD")
 if _ADMIN_PASSWORD_FROM_ENV:
@@ -282,170 +320,135 @@ else:
         "shown). Set ADMIN_PASSWORD in the environment to enable it."
     )
 
-ADMIN_TOKEN_TTL_SECONDS = 7 * 24 * 3600  # 7 days; Lock ends it sooner
-_ADMIN_TOKEN_SECRET = (
-    os.getenv("ADMIN_TOKEN_SECRET") or _ADMIN_PASSWORD_FROM_ENV or secrets.token_hex(32)
-)
-_ADMIN_TOKEN_KEY = hashlib.sha256(
-    ("admin-token:" + _ADMIN_TOKEN_SECRET).encode()
-).digest()
+ADMIN_SESSION_SECONDS = 3600
+ADMIN_COOKIE = "admin_session"
 
-
-def _issue_admin_token(ttl_seconds: int = ADMIN_TOKEN_TTL_SECONDS) -> tuple[str, int]:
-    expiry = int(time.time()) + ttl_seconds
-    payload = f"{expiry}.{secrets.token_hex(16)}"
-    signature = hmac.new(_ADMIN_TOKEN_KEY, payload.encode(), hashlib.sha256).hexdigest()
-    return f"{payload}.{signature}", expiry
 
 class AdminLoginRequest(BaseModel):
-    username: str
-    password: str
+    username: str = Field(max_length=128)
+    password: str = Field(max_length=256)
+
 
 class ChangeAdminCredsRequest(BaseModel):
-    new_username: str
-    new_password: str
+    new_username: str = Field(max_length=128)
+    new_password: str = Field(max_length=256)
 
-@app.post("/api/admin/login")
-def admin_login(req: AdminLoginRequest):
-    # hmac.compare_digest: constant-time, so a wrong username/password
-    # does not leak which field matched via timing.
-    if hmac.compare_digest(req.username, ADMIN_USER) and hmac.compare_digest(
-        req.password, ADMIN_PASS
-    ):
-        token, expires_at = _issue_admin_token()
-        return {
-            "success": True,
-            "token": token,
-            "expires_at": expires_at,
-            "expires_in": ADMIN_TOKEN_TTL_SECONDS,
-            "message": "Admin authenticated successfully",
-        }
-    raise HTTPException(status_code=401, detail="Invalid admin username or password.")
 
-@app.post("/api/admin/change-credentials")
-def change_admin_credentials(req: ChangeAdminCredsRequest, x_admin_token: Optional[str] = Header(None)):
-    verify_admin_auth(x_admin_token)
+def _session_key(token: str) -> str:
+    return "session:" + hashlib.sha256(token.encode()).hexdigest()
+
+
+def _creds_fingerprint() -> str:
+    return hashlib.sha256(f"{ADMIN_USER}\0{ADMIN_PASS}".encode()).hexdigest()
+
+
+def verify_admin_auth(admin_session: Optional[str] = Cookie(None)):
+    stored = STORE.get(_session_key(admin_session)) if admin_session else None
+    if stored != _creds_fingerprint():
+        raise HTTPException(status_code=401, detail="Admin authentication required.")
+
+
+ADMIN_ONLY = [Depends(verify_admin_auth)]
+
+
+@app.post("/api/admin/login", dependencies=[rate_limit("login", 5, 300)])
+def admin_login(req: AdminLoginRequest, request: Request, response: Response):
+    user_ok = hmac.compare_digest(req.username.encode(), ADMIN_USER.encode())
+    pass_ok = hmac.compare_digest(req.password.encode(), ADMIN_PASS.encode())
+    if not (user_ok and pass_ok):
+        raise HTTPException(status_code=401, detail="Invalid admin username or password.")
+    token = secrets.token_urlsafe(32)
+    STORE.set(_session_key(token), _creds_fingerprint(), ADMIN_SESSION_SECONDS)
+    local = request.url.hostname in ("localhost", "127.0.0.1", "testserver")
+    response.set_cookie(ADMIN_COOKIE, token, max_age=ADMIN_SESSION_SECONDS,
+                        httponly=True, samesite="strict", secure=not local)
+    return {"success": True}
+
+
+@app.get("/api/admin/session", dependencies=ADMIN_ONLY)
+def admin_session_status():
+    return {"success": True}
+
+
+@app.post("/api/admin/logout")
+def admin_logout(response: Response, admin_session: Optional[str] = Cookie(None)):
+    if admin_session:
+        STORE.delete(_session_key(admin_session))
+    response.delete_cookie(ADMIN_COOKIE)
+    return {"success": True}
+
+
+@app.post("/api/admin/change-credentials", dependencies=ADMIN_ONLY)
+def change_admin_credentials(req: ChangeAdminCredsRequest):
     global ADMIN_USER, ADMIN_PASS
-    if not req.new_username.strip() or not req.new_password.strip():
-        raise HTTPException(status_code=400, detail="Username and password cannot be empty.")
-    if len(req.new_password.strip()) < 8:
-        raise HTTPException(status_code=400, detail="New password must be at least 8 characters.")
+    if not req.new_username.strip() or len(req.new_password.strip()) < 12:
+        raise HTTPException(status_code=400, detail="Username required; password needs 12+ characters.")
     ADMIN_USER = req.new_username.strip()
     ADMIN_PASS = req.new_password.strip()
-    # NOTE: this change is in-memory only and is lost on restart / cold
-    # start (the env credential returns). Set ADMIN_PASSWORD in the
-    # environment for the durable credential. Existing signed tokens
-    # stay valid until expiry/Lock; rotate ADMIN_TOKEN_SECRET (or
-    # ADMIN_PASSWORD) to invalidate them all at once.
-    return {"success": True, "message": "Admin credentials updated successfully (in-memory only; set ADMIN_PASSWORD env var for a durable change).", "username": ADMIN_USER}
-
-def verify_admin_auth(x_admin_token: Optional[str] = Header(None)):
-    # Stateless check: signature + expiry inside the token itself, so it
-    # verifies the same after a restart / cold start (same env secret).
-    parts = (x_admin_token or "").split(".")
-    valid = False
-    if len(parts) == 3:
-        expiry_text, nonce, signature = parts
-        expected = hmac.new(
-            _ADMIN_TOKEN_KEY, f"{expiry_text}.{nonce}".encode(), hashlib.sha256
-        ).hexdigest()
-        try:
-            valid = int(expiry_text) > time.time() and hmac.compare_digest(
-                signature, expected
-            )
-        except ValueError:
-            valid = False
-    if not valid:
-        raise HTTPException(status_code=401, detail="Admin authentication required to access database records.")
+    # In memory only: set ADMIN_PASSWORD in the environment for a durable change.
+    return {"success": True, "username": ADMIN_USER,
+            "message": "Updated in memory only. Log in again."}
 
 
-@app.get("/api/users")
-def get_enrolled_users(x_admin_token: Optional[str] = Header(None)):
-    verify_admin_auth(x_admin_token)
-    try:
-        users = STORE.list_users()
-        return {"users": users, "count": len(users)}
-    except HTTPException as e:
-        raise e
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+@app.get("/api/users", dependencies=ADMIN_ONLY)
+def get_enrolled_users():
+    users = STORE.list_users()
+    return {"users": users, "count": len(users)}
 
 
-@app.get("/api/client/exists/{user_id}")
+@app.get("/api/client/exists/{user_id}", dependencies=[rate_limit("exists", 30)])
 def user_exists(user_id: str = Path(pattern=USER_ID_PATTERN)):
-    try:
-        raw = STORE.get(f"template:{user_id}")
-        return {"exists": raw is not None}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return {"exists": STORE.get(f"template:{user_id}") is not None}
 
 
-@app.delete("/api/client/delete/{user_id}")
-def delete_user(user_id: str = Path(pattern=USER_ID_PATTERN), x_admin_token: Optional[str] = Header(None)):
-    verify_admin_auth(x_admin_token)
-    try:
-        deleted = STORE.delete(f"template:{user_id}")
-        if not deleted:
-            raise HTTPException(status_code=404, detail=f"User '{user_id}' not found")
-        return {"status": "deleted", "user_id": user_id}
-    except HTTPException as e:
-        raise e
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+@app.delete("/api/client/delete/{user_id}", dependencies=ADMIN_ONLY)
+def delete_user(user_id: str = Path(pattern=USER_ID_PATTERN)):
+    if not STORE.delete(f"template:{user_id}"):
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"status": "deleted", "user_id": user_id}
 
 
-@app.post("/api/db/clear")
-def clear_db(x_admin_token: Optional[str] = Header(None)):
-    verify_admin_auth(x_admin_token)
-    try:
-        STORE.clear()
-        return {"status": "cleared"}
-    except HTTPException as e:
-        raise e
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+@app.post("/api/db/clear", dependencies=ADMIN_ONLY)
+def clear_db():
+    STORE.clear()
+    return {"status": "cleared"}
 
 
-@app.post("/api/client/unpack_distance")
+@app.post("/api/client/unpack_distance", dependencies=[rate_limit("unpack", 30)])
 def unpack_distance(req: UnpackRequest):
     try:
         enc_num = _deserialize_encrypted_number(req.enc_distance_sq)
         return {"ciphertext": str(enc_num.ciphertext())}
-    except ValueError as e:
-        # Malformed / non-JSON payload (including pickle) is a client
-        # error, not a server error.
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Unpacking distance failed on server: {str(e)}")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid ciphertext payload.")
+    except Exception:
+        raise _server_error("Unpacking distance")
 
 
 
-@app.post("/enroll")
+@app.post("/enroll", dependencies=[rate_limit("enroll", 10)])
 def enroll(req: EnrollRequest):
     """Stores a ciphertext template. Server never sees a raw embedding here."""
     try:
         user_key = f"template:{req.user_id}"
         existing_raw = STORE.get(user_key)
 
-        _check_overwrite(existing_raw, req.password)
+        _check_overwrite(req.user_id, existing_raw, req.password, req.invite_code)
+        _valid_modulus(req.public_key_n)
         pw_hash = _hash_password(req.password)
 
         template_json = serialize_template(req.enc_vector, req.enc_norm_sq, req.public_key_n, pw_hash)
         STORE.set(user_key, template_json)
-        if hasattr(STORE, "increment_count") and not existing_raw:
-            STORE.increment_count()
 
         return {"status": "enrolled", "user_id": req.user_id, "dims": len(req.enc_vector)}
     except HTTPException as e:
         raise e
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Enrollment failed: {str(e)}")
+    except Exception:
+        raise _server_error("Enrollment")
 
 
 
-@app.post("/verify")
+@app.post("/verify", dependencies=[rate_limit("verify", 20)])
 def verify(req: VerifyRequest):
     """
     Computes Enc(||enrolled - query||^2) and returns it to the client.
@@ -477,10 +480,8 @@ def verify(req: VerifyRequest):
         }
     except HTTPException as e:
         raise e
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Verification failed on server: {str(e)}")
+    except Exception:
+        raise _server_error("Verification")
 
 
 
