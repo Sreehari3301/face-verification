@@ -1552,7 +1552,10 @@
             return (text, type = "") => {
                 const div = document.createElement('div');
                 div.className = `terminal-line ${type}`;
-                div.innerHTML = `<span class="timestamp">[${new Date().toLocaleTimeString()}]</span> ${text}`;
+                const stamp = document.createElement('span');
+                stamp.className = 'timestamp';
+                stamp.textContent = `[${new Date().toLocaleTimeString()}]`;
+                div.append(stamp, ` ${text}`);
                 container.appendChild(div);
                 container.scrollTop = container.scrollHeight;
             };
@@ -2058,7 +2061,10 @@
             lastEnteredUsername = userId;
             clientLog(`Checking if identity '${userId}' exists in secure database...`);
             try {
-                const data = await fetch(`${serverUrl}/api/client/exists/${userId}`).then(r => r.json());
+                const data = await fetch(`${serverUrl}/api/client/exists/${encodeURIComponent(userId)}`).then(r => r.json());
+                if (typeof data.exists !== 'boolean') {
+                    showPopup("Username can use letters, numbers, _ and - only (max 64).", 'warning'); return;
+                }
                 if (data.exists) {
                     clientLog(`Identity '${userId}' found. Running face verification...`);
                     gid('user-id').value = userId;
@@ -2078,7 +2084,7 @@
             const usernameInput = gid('action-username'), passwordInput = gid('action-password');
             const userId = usernameInput.value.trim(), password = passwordInput.value;
             if (!userId) { showPopup("Please enter a username.", 'warning', { onClose: () => usernameInput.focus() }); return; }
-            if (!password) { showPopup("Please enter a security PIN.", 'warning', { onClose: () => passwordInput.focus() }); return; }
+            if (password.length < 4) { showPopup("PIN must be at least 4 characters.", 'warning', { onClose: () => passwordInput.focus() }); return; }
             gid('user-id').value = userId; gid('user-pw').value = password;
             await runEnroll();
         }
@@ -2101,19 +2107,70 @@
             }
         }
 
+        // ---- Keys are generated and kept in this browser only ----
+        function randomBelow(n) {
+            const bits = n.toString(2).length, bytes = new Uint8Array(Math.ceil(bits / 8));
+            while (true) {
+                crypto.getRandomValues(bytes);
+                let x = 0n;
+                for (const b of bytes) x = (x << 8n) | BigInt(b);
+                x >>= BigInt(bytes.length * 8 - bits);
+                if (x > 0n && x < n) return x;
+            }
+        }
+
+        const SMALL_PRIMES = [3n,5n,7n,11n,13n,17n,19n,23n,29n,31n,37n,41n,43n,47n,53n,59n,61n,67n,71n,73n,79n,83n,89n,97n];
+
+        function isProbablePrime(n) {
+            if (SMALL_PRIMES.some(p => n % p === 0n)) return false;
+            let d = n - 1n, s = 0;
+            while (d % 2n === 0n) { d /= 2n; s++; }
+            for (let i = 0; i < 32; i++) {
+                let x = bigintModPow(randomBelow(n - 3n) + 1n, d, n);
+                if (x === 1n || x === n - 1n) continue;
+                let r = 1;
+                for (; r < s && x !== n - 1n; r++) x = (x * x) % n;
+                if (x !== n - 1n) return false;
+            }
+            return true;
+        }
+
+        async function randomPrime(bits) {
+            const top = 1n << BigInt(bits - 1);
+            for (let tries = 1; ; tries++) {
+                // top two bits set so p*q has the full length; odd
+                const c = top | (top >> 1n) | randomBelow(top >> 1n) | 1n;
+                if (isProbablePrime(c)) return c;
+                if (tries % 8 === 0) await new Promise(r => setTimeout(r, 0));
+            }
+        }
+
+        let keyRequest = 0;
         async function fetchKeyPair() {
-            const size = gid('key-size').value;
-            clientLog(`Requesting Paillier key generation on edge enclave (${size}-bit)...`);
+            const size = Number(gid('key-size').value), request = ++keyRequest;
+            const slot = `paillierKey${size}`;
+            public_key_n = private_key_p = private_key_q = null;
+            validateActionButtons();
             try {
-                const data = await fetch(`${serverUrl}/api/crypto/keygen?key_length=${size}`).then(r => r.json());
-                public_key_n = BigInt(data.public_key_n);
-                private_key_p = BigInt(data.private_key_p);
-                private_key_q = BigInt(data.private_key_q);
-                clientLog(`Key pair generated!`, "success");
-                clientLog(`Public Key modulus: ${public_key_n.toString().length} decimal digits.`);
-                clientLog(`Private Key p=${private_key_p.toString().substring(0, 15)}..., q=${private_key_q.toString().substring(0, 15)}... (loaded into device RAM).`);
+                let saved = null;
+                try { saved = JSON.parse(localStorage.getItem(slot)); } catch (e) { /* no saved key */ }
+                let p, q;
+                if (saved) {
+                    p = BigInt(saved.p); q = BigInt(saved.q);
+                } else {
+                    clientLog(`Generating ${size}-bit Paillier key in this browser...`);
+                    p = await randomPrime(size / 2);
+                    do { q = await randomPrime(size / 2); } while (q === p);
+                }
+                if (request !== keyRequest) return;
+                if (!saved) {
+                    try { localStorage.setItem(slot, JSON.stringify({ p: p.toString(), q: q.toString() })); }
+                    catch (e) { clientLog("Key could not be saved. Enrollment will not survive a reload.", "danger"); }
+                }
+                private_key_p = p; private_key_q = q; public_key_n = p * q;
+                clientLog(saved ? "Loaded this device's key." : "Key generated on this device.", "success");
                 validateActionButtons();
-            } catch (err) { clientLog("Failed to generate keys from server.", "danger"); }
+            } catch (err) { clientLog(`Key generation failed: ${err.message}`, "danger"); }
         }
 
         // Admin login persists across refresh / new tab / browser restart
@@ -2279,7 +2336,7 @@
             }
             if (!(await showConfirmPopup(`Are you sure you want to delete the biometric template for user '${userId}'?`, 'Delete'))) return;
             try {
-                const res = await fetch(`${serverUrl}/api/client/delete/${userId}`, {
+                const res = await fetch(`${serverUrl}/api/client/delete/${encodeURIComponent(userId)}`, {
                     method: 'DELETE',
                     headers: { 'X-Admin-Token': adminToken }
                 });
@@ -2328,21 +2385,29 @@
                     return;
                 }
 
-                let rowsHtml = '';
-                for (const u of users) {
-                    rowsHtml += `<tr>
-                        <td style="font-weight:600;color:var(--text-primary);">${u}</td>
-                        <td class="mono truncate">2048-bit Paillier Key</td>
-                        <td class="mono">[Encrypted Vector: 512 dims]</td>
-                        <td style="text-align:right;">
-                            <button class="btn btn-danger btn-sm" onclick="deleteUserTemplate('${u}')" style="padding:0.25rem 0.6rem;font-size:0.8rem;background:var(--danger);color:#fff;border:none;border-radius:4px;cursor:pointer;">Delete</button>
-                        </td>
-                    </tr>`;
-                }
-                tbody.innerHTML = rowsHtml;
+                tbody.replaceChildren(...users.map(u => {
+                    const row = tbody.ownerDocument.createElement('tr');
+                    const cell = (text, className) => {
+                        const td = row.insertCell();
+                        td.textContent = text; td.className = className || '';
+                        return td;
+                    };
+                    cell(u).style.cssText = 'font-weight:600;color:var(--text-primary);';
+                    cell('Paillier key', 'mono truncate');
+                    cell('[Encrypted Vector: 512 dims]', 'mono');
+                    const action = cell('');
+                    action.style.textAlign = 'right';
+                    const button = document.createElement('button');
+                    button.className = 'btn btn-danger btn-sm';
+                    button.textContent = 'Delete';
+                    button.style.cssText = 'padding:0.25rem 0.6rem;font-size:0.8rem;background:var(--danger);color:#fff;border:none;border-radius:4px;cursor:pointer;';
+                    button.addEventListener('click', () => deleteUserTemplate(u));
+                    action.append(button);
+                    return row;
+                }));
             } catch (e) {
                 if (e.message !== "Unauthorized") {
-                    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--danger);padding:1.5rem;">Error reading enrolled database: ${e.message}</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--danger);padding:1.5rem;">Error reading enrolled database.</td></tr>`;
                 }
             }
         }
@@ -2377,8 +2442,8 @@
         }
 
         function applyPerturbation(embedding, epsilon) {
-            if (epsilon <= 0.0) { clientLog("Perturbation bypassed (&epsilon; = 0). Embedding remains raw."); return embedding; }
-            clientLog(`Applying Calibrated Noise Perturbation (&epsilon; = ${epsilon})...`);
+            if (epsilon <= 0.0) { clientLog("Perturbation bypassed (ε = 0). Embedding remains raw."); return embedding; }
+            clientLog(`Applying Calibrated Noise Perturbation (ε = ${epsilon})...`);
             const noise = new Float64Array(embedding.length);
             for (let i = 0; i < embedding.length; i += 2) {
                 const u1 = Math.random() || 0.0001, u2 = Math.random() || 0.0001;
@@ -2410,12 +2475,12 @@
             let norm_sq = 0n;
             for (const qi of q) norm_sq += qi * qi;
             clientLog("Encrypting precomputed norm term ||a||^2...");
-            const r_norm = BigInt(Math.floor(Math.random() * (Number(n) - 1))) + 1n;
+            const r_norm = randomBelow(n);
             const enc_norm_sq = (((norm_sq * n) + 1n) * bigintModPow(r_norm, n, n_sq)) % n_sq;
             const enc_vector = [];
             const batchSize = 32, t0 = performance.now();
             for (let i = 0; i < q.length; i++) {
-                const r = BigInt(Math.floor(Math.random() * (Number(n) - 1))) + 1n;
+                const r = randomBelow(n);
                 const ct = (((q[i] * n) + 1n) * bigintModPow(r, n, n_sq)) % n_sq;
                 enc_vector.push(ct.toString());
                 if (i % batchSize === 0) {
@@ -2485,7 +2550,7 @@
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ user_id: userId, public_key_n: public_key_n.toString(), enc_vector: enrolled.enc_vector, enc_norm_sq: enrolled.enc_norm_sq, password })
                 });
-                if (!res.ok) { const e = await res.json(); throw new Error(e.detail || "Enrollment failed on server."); }
+                if (!res.ok) { const e = await res.json(); throw new Error(typeof e.detail === "string" ? e.detail : "Invalid username or PIN (name: letters, numbers, _ -; PIN: 4+ characters)."); }
                 clientLog("Cloud database successfully enrolled new user template!", "success");
                 serverLog(`[Success] Template stored under key 'template:${userId}'. Count = ${parseInt(gid('db-count').textContent) + 1}`, "success");
                 gid('result-box').className = 'result-container';
@@ -2537,6 +2602,9 @@
                 });
                 if (!res.ok) { const e = await res.json(); throw new Error(e.detail || "Verification failed on server."); }
                 const data = await res.json();
+                if (data.public_key_n !== public_key_n.toString()) {
+                    throw new Error("This template was enrolled with a different key. Re-enroll from this device, or select the key size used at enrollment.");
+                }
                 serverLog(`[Compute] Loaded ciphertexts for '${userId}'. Computed homomorphic distance.`, "info");
                 serverLog(`[Response] Returning serialized distance ciphertext...`);
                 clientLog("Received ciphertext payload. Unpacking...");
@@ -2545,6 +2613,8 @@
                     body: JSON.stringify({ enc_distance_sq: data.enc_distance_sq })
                 }).then(r => r.json());
                 const distanceSq = decryptDistance(unpackData.ciphertext);
+                // Unit vectors: squared distance is always within [0, 4].
+                if (!(distanceSq >= 0 && distanceSq <= 4.01)) throw new Error("Invalid distance. Access not granted.");
                 const threshold = 0.6, isMatch = distanceSq <= threshold;
                 clientLog(`Threshold: ${distanceSq.toFixed(4)} <= ${threshold} -> ${isMatch ? 'GRANTED' : 'DENIED'}`, isMatch ? "success" : "danger");
 
@@ -2586,6 +2656,7 @@
             try { savedPanel = sessionStorage.getItem('currentPanel'); } catch (e) { /* ignore */ }
             showPanel(panelFromHash() || savedPanel || 'edge', { scroll: false });
             updateAdminUIState();
+            gid('key-size').addEventListener('change', fetchKeyPair);
             checkServerHealth(); fetchKeyPair(); updateConfusionMatrixUI(); loadFaceModels();
         });
         // Back/forward-cache restores can bring back typed form values.

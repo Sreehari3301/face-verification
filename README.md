@@ -74,6 +74,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pillow
 pip install -r requirements.txt
+pip install torch torchvision   # required: there is no fallback embedder
 pip install --no-deps facenet-pytorch
 pip install tqdm python-multipart
 ```

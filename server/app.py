@@ -9,10 +9,10 @@ from typing import Dict
 
 logger = logging.getLogger(__name__)
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Path
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from phe import paillier
 
 import sys, os
@@ -42,6 +42,19 @@ app.add_middleware(
 # Pluggable store: in-memory locally, Upstash Redis (Vercel KV) in production.
 # See server/template_store.py for why a plain dict breaks on serverless.
 STORE = get_store()
+
+
+# user_id is placed into storage URLs and the admin UI: strict allowlist only.
+USER_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
+
+
+def _check_overwrite(existing_raw: str | None, password: str) -> None:
+    """An existing template can be replaced only with its own PIN."""
+    if not existing_raw:
+        return
+    stored_hash = deserialize_template(existing_raw).get("password_hash")
+    if not _verify_password(password, stored_hash):
+        raise HTTPException(status_code=403, detail="Incorrect PIN. Cannot overwrite existing template.")
 
 
 def _serialize_encrypted_number(enc_num, public_key) -> str:
@@ -119,16 +132,16 @@ def _verify_password(password: str, stored_hash: str | None) -> bool:
 
 
 class EnrollRequest(BaseModel):
-    user_id: str
+    user_id: str = Field(pattern=USER_ID_PATTERN)
     public_key_n: int
     enc_vector: list[str]   # base64-serialized EncryptedNumbers
     enc_norm_sq: str        # base64-serialized EncryptedNumber
-    password: str | None = None
+    password: str = Field(min_length=4)
 
 
 
 class VerifyRequest(BaseModel):
-    user_id: str
+    user_id: str = Field(pattern=USER_ID_PATTERN)
     # Raw (float) query embedding. The server-side PaillierServer quantizes
     # this internally via edge.paillier_protocol.quantize(), using the same
     # SCALE constant the client used at enrollment -- both sides must agree
@@ -153,11 +166,11 @@ class EmbedBase64Request(BaseModel):
 
 
 class ClientEnrollRequest(BaseModel):
-    user_id: str
+    user_id: str = Field(pattern=USER_ID_PATTERN)
     public_key_n: str
     enc_vector: list[str]
     enc_norm_sq: str
-    password: str
+    password: str = Field(min_length=4)
 
 
 
@@ -201,31 +214,14 @@ def extract_embedding_base64(req: EmbedBase64Request):
         raise HTTPException(status_code=500, detail=f"Embedding extraction failed: {str(e)}")
 
 
-@app.get("/api/crypto/keygen")
-def generate_keys(key_length: int = 1024):
-    if key_length not in [1024, 2048]:
-        raise HTTPException(status_code=400, detail="Invalid key length. Use 1024 or 2048.")
-    public_key, private_key = paillier.generate_paillier_keypair(n_length=key_length)
-    return {
-        "public_key_n": str(public_key.n),
-        "private_key_p": str(private_key.p),
-        "private_key_q": str(private_key.q)
-    }
-
-
 @app.post("/api/client/enroll")
 def client_enroll(req: ClientEnrollRequest):
     try:
         user_key = f"template:{req.user_id}"
         existing_raw = STORE.get(user_key)
 
-        pw_hash = _hash_password(req.password) if req.password else ""
-
-        if existing_raw:
-            existing_template = deserialize_template(existing_raw)
-            stored_hash = existing_template.get("password_hash")
-            if stored_hash and not _verify_password(req.password or "", stored_hash):
-                raise HTTPException(status_code=403, detail="Incorrect password. Cannot overwrite existing template.")
+        _check_overwrite(existing_raw, req.password)
+        pw_hash = _hash_password(req.password)
 
         pub_n = int(req.public_key_n)
         public_key = paillier.PaillierPublicKey(n=pub_n)
@@ -376,7 +372,7 @@ def get_enrolled_users(x_admin_token: Optional[str] = Header(None)):
 
 
 @app.get("/api/client/exists/{user_id}")
-def user_exists(user_id: str):
+def user_exists(user_id: str = Path(pattern=USER_ID_PATTERN)):
     try:
         raw = STORE.get(f"template:{user_id}")
         return {"exists": raw is not None}
@@ -385,7 +381,7 @@ def user_exists(user_id: str):
 
 
 @app.delete("/api/client/delete/{user_id}")
-def delete_user(user_id: str, x_admin_token: Optional[str] = Header(None)):
+def delete_user(user_id: str = Path(pattern=USER_ID_PATTERN), x_admin_token: Optional[str] = Header(None)):
     verify_admin_auth(x_admin_token)
     try:
         deleted = STORE.delete(f"template:{user_id}")
@@ -433,13 +429,8 @@ def enroll(req: EnrollRequest):
         user_key = f"template:{req.user_id}"
         existing_raw = STORE.get(user_key)
 
-        pw_hash = _hash_password(req.password) if req.password else ""
-
-        if existing_raw:
-            existing_template = deserialize_template(existing_raw)
-            stored_hash = existing_template.get("password_hash")
-            if stored_hash and not _verify_password(req.password or "", stored_hash):
-                raise HTTPException(status_code=403, detail="Incorrect password. Cannot overwrite existing template.")
+        _check_overwrite(existing_raw, req.password)
+        pw_hash = _hash_password(req.password)
 
         template_json = serialize_template(req.enc_vector, req.enc_norm_sq, req.public_key_n, pw_hash)
         STORE.set(user_key, template_json)
@@ -481,7 +472,8 @@ def verify(req: VerifyRequest):
         )
 
         return {
-            "enc_distance_sq": _serialize_encrypted_number(enc_dist_sq, public_key)
+            "enc_distance_sq": _serialize_encrypted_number(enc_dist_sq, public_key),
+            "public_key_n": str(public_key.n),
         }
     except HTTPException as e:
         raise e
