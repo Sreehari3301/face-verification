@@ -999,12 +999,20 @@
         }
 
         @media(max-width:380px) {
-            .logo-section h1 { font-size: 1rem; }
+            .logo-section h1 { font-size: .9rem; }
             header .server-badge { font-size: .7rem; padding: .34rem .55rem; }
             .panel { padding: .85rem; }
             .avatar-name { font-size: .72rem; }
             .bottom-nav-btn { font-size: .8rem; }
             .result-status { font-size: 1rem; }
+        }
+    
+        /* Decorative glows must not widen the page: that pushed the bottom nav off-centre on phones. */
+        .glow-sphere { position: fixed; pointer-events: none; }
+        @media(max-width:640px) {
+            /* Locked or empty table: centre the message instead of scrolling it off-screen. */
+            .db-table-container table:has(td[colspan]) { min-width: 0; }
+            .db-table-container table:has(td[colspan]) thead { display: none; }
         }
     </style>
 </head>
