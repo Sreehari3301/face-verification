@@ -1966,9 +1966,14 @@
             }
 
             const out = document.createElement('canvas');
-            out.width = 160; out.height = 160;
+            out.width = 320; out.height = 320;
             const octx = out.getContext('2d');
-            octx.drawImage(full, cropBox.x, cropBox.y, cropBox.w, cropBox.h, 0, 0, 160, 160);
+            const side = Math.max(cropBox.w, cropBox.h);
+            const sx = cropBox.x + cropBox.w / 2 - side / 2, sy = cropBox.y + cropBox.h / 2 - side / 2;
+            octx.fillStyle = '#808080';
+            octx.fillRect(0, 0, 320, 320);
+            const scale = 320 / side;
+            octx.drawImage(full, -sx * scale, -sy * scale, full.width * scale, full.height * scale);
 
             currentImageBase64 = out.toDataURL('image/jpeg', 0.95);
             lastCaptureFaceConfirmed = faceConfirmed;
@@ -2389,9 +2394,21 @@
             clientLog("Computing face descriptor on this device...");
             await loadRecognitionModels();
             const image = await faceapi.fetchImage(base64Image);
-            const found = await faceapi
-                .detectSingleFace(image, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.5 }))
-                .withFaceLandmarks().withFaceDescriptor();
+            // The capture is a close crop: add a border so the detector can find the face.
+            const margin = Math.round(Math.max(image.width, image.height) / 2);
+            const padded = document.createElement('canvas');
+            padded.width = image.width + 2 * margin; padded.height = image.height + 2 * margin;
+            const pctx = padded.getContext('2d');
+            pctx.fillStyle = '#808080';
+            pctx.fillRect(0, 0, padded.width, padded.height);
+            pctx.drawImage(image, margin, margin);
+            let found;
+            for (const inputSize of [416, 320, 224, 512]) {
+                found = await faceapi
+                    .detectSingleFace(padded, new faceapi.TinyFaceDetectorOptions({ inputSize, scoreThreshold: 0.3 }))
+                    .withFaceLandmarks().withFaceDescriptor();
+                if (found) break;
+            }
             if (!found) throw new Error("No face detected. Retake the photo.");
             return Array.from(found.descriptor);
         }
