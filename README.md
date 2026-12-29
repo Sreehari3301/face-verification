@@ -139,7 +139,7 @@ To prevent the server from seeing the query vector in plaintext, the architectur
 | Variable | Purpose |
 | :--- | :--- |
 | `ADMIN_PASSWORD` | Enables admin login. |
-| `ENROLL_CODE` | If set, new usernames need this invite code. |
+| `ENROLL_CODE` | Invite code for all enrollments. Required on Vercel. |
 | `ALLOWED_ORIGINS` | Exact cross-origin callers. Default: same origin only. |
 
 User PINs need 8+ characters. Admin sessions last 1 hour.
