@@ -1226,7 +1226,7 @@
                         onclick="runEnrollFromForm()">Save &amp; Enroll</button>
                     <button class="btn btn-primary" id="btn-update-enroll"
                         style="flex:1;display:none;background:linear-gradient(135deg,#f59e0b,#d97706);box-shadow:0 4px 15px rgba(245,158,11,.2);"
-                        onclick="runEnrollFromForm()">Update Enrolled Face</button>
+                        onclick="runEnrollFromForm()">Enroll / Update Face</button>
                     <button class="btn btn-secondary" id="btn-retake" onclick="retakePhoto()">Retake Capture</button>
                 </div>
             </div>
@@ -1667,9 +1667,9 @@
 
         function showUpdatePrompt() {
             setDisplay('group-password', 'flex');
-            gid('label-password').textContent = "Enter PIN to change saved image";
-            gid('action-password').placeholder = "Enter security PIN";
-            gid('form-helper-text').innerHTML = `<span style="color:var(--danger)">Verification Failed.</span> To change the saved image, capture a new image and enter the PIN, then only changing is allowed.`;
+            gid('label-password').textContent = "Security PIN (8+ characters)";
+            gid('action-password').placeholder = "New user: choose a PIN. Existing user: your PIN";
+            gid('form-helper-text').textContent = "No match. First time? Enter a PIN and invite code to enroll. Already enrolled? Retake the photo, or enter your PIN to replace the saved face.";
             setDisplay('btn-proceed', 'none'); setDisplay('btn-new-user', 'none');
             setDisplay('btn-save-enroll', 'none');
             setDisplay('btn-update-enroll', 'block');
