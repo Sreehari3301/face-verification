@@ -1,3 +1,16 @@
+"""
+FaceNet embedding extraction, simulating an edge device's on-device inference.
+
+Uses facenet-pytorch (MTCNN for detection/alignment + InceptionResnetV1
+pretrained on VGGFace2 for the 512-d embedding). This is the "edge" step:
+in a real deployment this runs entirely on the client device -- the image
+never leaves it.
+
+Requires: pip install facenet-pytorch torch torchvision
+Downloads pretrained weights on first run (from the facenet-pytorch GitHub
+release, cached locally after).
+"""
+
 from __future__ import annotations
 import numpy as np
 

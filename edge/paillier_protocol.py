@@ -108,8 +108,7 @@ class PaillierServer:
         *query* embedding's plaintext values but never the *enrolled*
         template, and never anything decrypted. For a stronger threat model
         where the server must never see ANY plaintext embedding (including
-        the query), swap this for a CKKS/TenSEAL backend (see
-        server/ckks_protocol.py) which supports ciphertext x ciphertext
+        the query), swap this for a CKKS/TenSEAL backend (not implemented here), which supports ciphertext x ciphertext
         multiplication natively. This tradeoff should be stated explicitly
         in the project's threat model writeup -- do not silently assume full
         symmetry between enrolled and query privacy under vanilla Paillier.
