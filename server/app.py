@@ -2,6 +2,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import logging
 import secrets
 import time
@@ -76,18 +77,23 @@ STORE = get_store()
 USER_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 
 
-def _check_overwrite(user_id: str, existing_raw: str | None, password: str, invite_code: str) -> None:
-    """New names need the invite code (if set). Replacing needs the PIN."""
+def _check_overwrite(user_id: str, existing_raw: str | None, password: str, invite_code: str, ip: str) -> None:
+    """Enrolling needs the invite code; replacing also needs the PIN."""
+    required = os.getenv("ENROLL_CODE")
+    if not required and os.getenv("VERCEL"):
+        raise HTTPException(status_code=503, detail="Enrollment is closed: ENROLL_CODE is not set.")
+    # Checked before looking at the name, so strangers cannot probe for users.
+    if required and not hmac.compare_digest(invite_code.encode(), required.encode()):
+        raise HTTPException(status_code=403, detail="A valid invite code is required to enroll.")
     if not existing_raw:
-        required = os.getenv("ENROLL_CODE")
-        if required and not hmac.compare_digest(invite_code.encode(), required.encode()):
-            raise HTTPException(status_code=403, detail="A valid invite code is required to enroll.")
         return
-    fail_key = f"pinfail:{user_id}"
-    if int(STORE.get(fail_key) or 0) >= PIN_MAX_FAILURES:
+    # Lock per caller, so one attacker cannot easily lock out the owner.
+    keys = {f"pinfail:{user_id}:{ip}": PIN_MAX_FAILURES, f"pinfail:{user_id}": PIN_MAX_FAILURES_ALL_IPS}
+    if any(int(STORE.get(k) or 0) >= limit for k, limit in keys.items()):
         raise HTTPException(status_code=429, detail="Too many wrong PINs. Try again later.")
     if not _verify_password(password, deserialize_template(existing_raw).get("password_hash")):
-        STORE.incr(fail_key, PIN_LOCK_SECONDS)
+        for k in keys:
+            STORE.incr(k, PIN_LOCK_SECONDS)
         raise HTTPException(status_code=403, detail="Incorrect PIN. Cannot overwrite existing template.")
 
 
@@ -117,6 +123,7 @@ def _valid_modulus(n: int) -> int:
 
 
 PIN_MAX_FAILURES = 5
+PIN_MAX_FAILURES_ALL_IPS = 50
 PIN_LOCK_SECONDS = 15 * 60
 
 
@@ -258,8 +265,15 @@ def _session_key(token: str) -> str:
     return "session:" + hashlib.sha256(token.encode()).hexdigest()
 
 
+def _stored_creds() -> dict | None:
+    raw = STORE.get("admin:creds")
+    return json.loads(raw) if raw else None
+
+
 def _creds_fingerprint() -> str:
-    return hashlib.sha256(f"{ADMIN_USER}\0{ADMIN_PASS}".encode()).hexdigest()
+    creds = _stored_creds()
+    source = json.dumps(creds) if creds else f"{ADMIN_USER}\0{ADMIN_PASS}"
+    return hashlib.sha256(source.encode()).hexdigest()
 
 
 def verify_admin_auth(admin_session: Optional[str] = Cookie(None)):
@@ -273,8 +287,13 @@ ADMIN_ONLY = [Depends(verify_admin_auth)]
 
 @app.post("/api/admin/login", dependencies=[rate_limit("login", 5, 300)])
 def admin_login(req: AdminLoginRequest, request: Request, response: Response):
-    user_ok = hmac.compare_digest(req.username.encode(), ADMIN_USER.encode())
-    pass_ok = hmac.compare_digest(req.password.encode(), ADMIN_PASS.encode())
+    creds = _stored_creds()
+    username = creds["username"] if creds else ADMIN_USER
+    user_ok = hmac.compare_digest(req.username.encode(), username.encode())
+    if creds:
+        pass_ok = _verify_password(req.password, creds["password_hash"])
+    else:
+        pass_ok = hmac.compare_digest(req.password.encode(), ADMIN_PASS.encode())
     if not (user_ok and pass_ok):
         raise HTTPException(status_code=401, detail="Invalid admin username or password.")
     token = secrets.token_urlsafe(32)
@@ -300,25 +319,18 @@ def admin_logout(response: Response, admin_session: Optional[str] = Cookie(None)
 
 @app.post("/api/admin/change-credentials", dependencies=ADMIN_ONLY)
 def change_admin_credentials(req: ChangeAdminCredsRequest):
-    global ADMIN_USER, ADMIN_PASS
-    if not req.new_username.strip() or len(req.new_password.strip()) < 12:
+    username, password = req.new_username.strip(), req.new_password.strip()
+    if not username or len(password) < 12:
         raise HTTPException(status_code=400, detail="Username required; password needs 12+ characters.")
-    ADMIN_USER = req.new_username.strip()
-    ADMIN_PASS = req.new_password.strip()
-    # In memory only: set ADMIN_PASSWORD in the environment for a durable change.
-    return {"success": True, "username": ADMIN_USER,
-            "message": "Updated in memory only. Log in again."}
+    # Overrides the environment values. Delete the "admin:creds" key to recover.
+    STORE.set("admin:creds", json.dumps({"username": username, "password_hash": _hash_password(password)}))
+    return {"success": True, "username": username, "message": "Saved. Log in again."}
 
 
 @app.get("/api/users", dependencies=ADMIN_ONLY)
 def get_enrolled_users():
     users = STORE.list_users()
     return {"users": users, "count": len(users)}
-
-
-@app.get("/api/client/exists/{user_id}", dependencies=[rate_limit("exists", 30)])
-def user_exists(user_id: str = Path(pattern=USER_ID_PATTERN)):
-    return {"exists": STORE.get(f"template:{user_id}") is not None}
 
 
 @app.delete("/api/client/delete/{user_id}", dependencies=ADMIN_ONLY)
@@ -344,7 +356,7 @@ def public_key():
 
 
 @app.post("/api/enroll", dependencies=[rate_limit("enroll", 10)])
-def enroll(req: EnrollRequest):
+def enroll(req: EnrollRequest, request: Request):
     """Store a template encrypted under the decision service's public key."""
     if len(req.enc_vector) not in EMBEDDING_DIMS:
         raise HTTPException(status_code=422, detail="Unsupported embedding size.")
@@ -355,7 +367,7 @@ def enroll(req: EnrollRequest):
     if not all(v.isascii() and v.isdigit() and 0 < int(v) < n * n for v in values):
         raise HTTPException(status_code=422, detail="Invalid ciphertext.")
     key = f"template:{req.user_id}"
-    _check_overwrite(req.user_id, STORE.get(key), req.password, req.invite_code)
+    _check_overwrite(req.user_id, STORE.get(key), req.password, req.invite_code, _client_ip(request))
     STORE.set(key, serialize_template(req.enc_vector, req.enc_norm_sq, n, _hash_password(req.password)))
     return {"status": "enrolled", "user_id": req.user_id, "dims": len(req.enc_vector)}
 
@@ -363,11 +375,14 @@ def enroll(req: EnrollRequest):
 @app.post("/verify", dependencies=[rate_limit("verify", 20)])
 def verify(req: VerifyRequest, request: Request, response: Response):
     """Compute the encrypted distance; the decision service decides."""
-    if STORE.incr(f"rate:verify-user:{req.user_id}", 60) > 10:
+    if STORE.incr(f"rate:verify-user:{req.user_id}:{_client_ip(request)}", 60) > 10 \
+            or STORE.incr(f"rate:verify-user:{req.user_id}", 60) > 60:
         raise HTTPException(status_code=429, detail="Too many attempts for this user.")
     raw = STORE.get(f"template:{req.user_id}")
     if raw is None:
-        raise HTTPException(status_code=404, detail="No enrolled template for this user.")
+        # Same answer as a failed match: do not reveal who is enrolled.
+        response.delete_cookie(VERIFIED_COOKIE)
+        return {"match": False}
     template = deserialize_template(raw)
     decider = get_decider()
     n = decider.public_n()

@@ -1070,6 +1070,7 @@
             </div>
 
             <div style="font-size:0.72rem;color:var(--text-secondary);margin-bottom:1rem;background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.25);padding:0.5rem;border-radius:8px;">
+                Set ADMIN_USER / ADMIN_PASSWORD in the server environment. There is no default password.
             </div>
 
             <div style="display:flex;gap:0.75rem;">
@@ -1203,8 +1204,7 @@
             <div class="action-form-container" id="action-form-container" style="display:none;">
                 <div style="font-size:.95rem;font-weight:600;color:var(--text-primary);" id="form-header-title">
                     Biometric Capture Actions</div>
-                <p id="form-helper-text" style="font-size:.8rem;color:var(--text-secondary);margin:0;">Enter your name
-                    to proceed.</p>
+                <p id="form-helper-text" style="font-size:.8rem;color:var(--text-secondary);margin:0;">Enter your name, then Verify or Enroll.</p>
                 <div class="config-grid" style="grid-template-columns:1fr;">
                     <div class="input-group" id="group-username">
                         <label for="action-username">User Identity</label>
@@ -1218,7 +1218,9 @@
                 </div>
                 <div class="capture-controls" style="margin-top:.5rem;">
                     <button class="btn btn-primary" id="btn-proceed" style="flex:1;"
-                        onclick="handleProceedName()">Proceed</button>
+                        onclick="handleProceedName()">Verify</button>
+                    <button class="btn btn-secondary" id="btn-new-user" style="flex:1;"
+                        onclick="showEnrollFields()">Enroll</button>
                     <button class="btn btn-primary" id="btn-save-enroll"
                         style="flex:1;display:none;background:linear-gradient(135deg,#10b981,#059669);box-shadow:0 4px 15px rgba(16,185,129,.2);"
                         onclick="runEnrollFromForm()">Save &amp; Enroll</button>
@@ -1585,9 +1587,10 @@
             gid('action-invite').value = '';
             setDisplay('group-password', 'none');
             setDisplay('btn-proceed', 'block');
+            setDisplay('btn-new-user', 'block');
             setDisplay('btn-save-enroll', 'none');
             setDisplay('btn-update-enroll', 'none');
-            gid('form-helper-text').innerHTML = 'Enter your name to proceed.';
+            gid('form-helper-text').innerHTML = 'Enter your name, then Verify or Enroll.';
             document.querySelectorAll('.action-form-container .btn').forEach(b => b.disabled = false);
             document.querySelectorAll('.bottom-nav-btn, .logs-sidebar .btn, header .btn, .app-popup-actions .btn, #admin-modal-overlay .btn, #admin-change-modal-overlay .btn')
                 .forEach(b => b.disabled = false);
@@ -1667,7 +1670,7 @@
             gid('label-password').textContent = "Enter PIN to change saved image";
             gid('action-password').placeholder = "Enter security PIN";
             gid('form-helper-text').innerHTML = `<span style="color:var(--danger)">Verification Failed.</span> To change the saved image, capture a new image and enter the PIN, then only changing is allowed.`;
-            setDisplay('btn-proceed', 'none');
+            setDisplay('btn-proceed', 'none'); setDisplay('btn-new-user', 'none');
             setDisplay('btn-save-enroll', 'none');
             setDisplay('btn-update-enroll', 'block');
         }
@@ -2021,7 +2024,7 @@
                         gid('label-password').textContent = "Enter PIN to change saved image";
                         gid('action-password').placeholder = "Enter security PIN";
                         gid('form-helper-text').innerHTML = `<span style="color:var(--danger)">Change saved image.</span> Enter your PIN and click "Update Enrolled Face" to overwrite.`;
-                        setDisplay('btn-proceed', 'none'); setDisplay('btn-save-enroll', 'none'); setDisplay('btn-update-enroll', 'block');
+                        setDisplay('btn-proceed', 'none'); setDisplay('btn-new-user', 'none'); setDisplay('btn-save-enroll', 'none'); setDisplay('btn-update-enroll', 'block');
                     }
                 } else if (stream) {
                     webcam.style.display = 'block'; photoPreview.style.display = 'none';
@@ -2059,30 +2062,28 @@
             }
         }
 
-        async function handleProceedName() {
-            const usernameInput = gid('action-username');
-            const userId = usernameInput.value.trim();
-            if (!userId) { showPopup("Please enter a username to proceed.", 'warning', { onClose: () => usernameInput.focus() }); return; }
+        function readUsername() {
+            const input = gid('action-username'), userId = input.value.trim();
+            if (!/^[A-Za-z0-9_-]{1,64}$/.test(userId)) {
+                showPopup("Username can use letters, numbers, _ and - only (max 64).", 'warning', { onClose: () => input.focus() });
+                return null;
+            }
             lastEnteredUsername = userId;
-            clientLog(`Checking if identity '${userId}' exists in secure database...`);
-            try {
-                const data = await fetch(`${serverUrl}/api/client/exists/${encodeURIComponent(userId)}`).then(r => r.json());
-                if (typeof data.exists !== 'boolean') {
-                    showPopup("Username can use letters, numbers, _ and - only (max 64).", 'warning'); return;
-                }
-                if (data.exists) {
-                    clientLog(`Identity '${userId}' found. Running face verification...`);
-                    gid('user-id').value = userId;
-                    await runVerify();
-                } else {
-                    clientLog(`Identity '${userId}' not found. Enter PIN to enroll.`);
-                    setDisplay('group-password', 'flex');
-                    gid('label-password').textContent = "Create Security PIN";
-                    gid('action-password').placeholder = "Choose a PIN";
-                    gid('form-helper-text').innerHTML = `<span style="color:var(--accent-primary)">New Identity.</span> Set a PIN to enroll your biometric template.`;
-                    setDisplay('btn-proceed', 'none'); setDisplay('btn-save-enroll', 'block');
-                }
-            } catch (err) { clientLog(`Error querying server: ${err.message}`, "danger"); }
+            gid('user-id').value = userId;
+            return userId;
+        }
+
+        async function handleProceedName() {
+            if (readUsername()) await runVerify();
+        }
+
+        function showEnrollFields() {
+            if (!readUsername()) return;
+            setDisplay('group-password', 'flex');
+            gid('label-password').textContent = "Create Security PIN";
+            gid('action-password').placeholder = "Choose a PIN (8+ characters)";
+            gid('form-helper-text').textContent = "Set a PIN to enroll your face.";
+            setDisplay('btn-proceed', 'none'); setDisplay('btn-new-user', 'none'); setDisplay('btn-save-enroll', 'block');
         }
 
         async function runEnrollFromForm() {
@@ -2353,8 +2354,12 @@
         }
 
         function getDeterministicEmbedding(seedStr) {
-            let seed = 0;
-            for (let i = 0; i < seedStr.length; i++) seed = (seed * 31 + seedStr.charCodeAt(i)) & 0xffffffff;
+            const slot = `preset:${seedStr}`;
+            let seed = Number(localStorage.getItem(slot));
+            if (!seed) {
+                seed = (crypto.getRandomValues(new Uint32Array(1))[0] >>> 1) || 1;
+                localStorage.setItem(slot, String(seed));
+            }
             const emb = []; let sumSq = 0;
             for (let i = 0; i < 128; i++) {
                 seed = (Math.imul(1103515245, seed) + 12345) & 0x7fffffff;
