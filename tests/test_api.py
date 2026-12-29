@@ -56,7 +56,9 @@ def run_test():
 
     for _ in range(5):
         assert enroll("bob", "wrong-pin") == 403
-    assert enroll("bob") == 429  # locked, even with the right PIN
+    assert enroll("bob") == 429  # this caller is locked
+    assert c.get("/api/client/exists/bob").status_code == 404
+    assert c.post("/verify", json={"user_id": "nobody", "query_plain": [0.0] * 128}).json() == {"match": False}
 
     reset_rates()
     assert [enroll(f"u{i}") for i in range(11)][-1] == 429
@@ -67,6 +69,11 @@ def run_test():
     token = c.cookies["admin_session"]
     assert c.get("/api/users").status_code == 200
     assert c.post("/api/db/clear", json={}).status_code == 200
+    new = {"new_username": "boss", "new_password": "a-much-longer-password"}
+    assert c.post("/api/admin/change-credentials", json=new).status_code == 200
+    assert c.get("/api/users").status_code == 401  # old session ends
+    assert c.post("/api/admin/login", json={"username": "boss", "password": new["new_password"]}).status_code == 200
+    token = c.cookies["admin_session"]
     c.post("/api/admin/logout", json={})
     c.cookies.set("admin_session", token)
     assert c.get("/api/users").status_code == 401  # revoked
