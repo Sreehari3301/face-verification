@@ -1617,7 +1617,7 @@
 
         let landmarksReady = false;
         let eyesWereClosed = false;
-        let faceAlignedHoldFrames = 0;
+        let faceAlignedHoldFrames = 0; alignedSince = 0;
 
         async function loadFaceModels() {
             clientLog("Loading face detection & landmark models for liveness check...");
@@ -1698,6 +1698,8 @@
 
         let faceScanActive = false;
         let isProcessingFrame = false;
+        const HOLD_MS = 3000;  // face must stay aligned this long before auto-capture
+        let alignedSince = 0;
         let faceScanPulse = 0;
 
         async function startFaceScan() {
@@ -1710,7 +1712,7 @@
             canvas.style.display = 'block';
             badge.style.display = 'block';
             eyesWereClosed = false;
-            faceAlignedHoldFrames = 0;
+            faceAlignedHoldFrames = 0; alignedSince = 0;
             faceScanActive = true;
 
             const scanLoop = async () => {
@@ -1775,7 +1777,7 @@
 
                         if (!isAligned) {
                             eyesWereClosed = false;
-                            faceAlignedHoldFrames = 0;
+                            faceAlignedHoldFrames = 0; alignedSince = 0;
                             badge.textContent = '[Stage 3/8] 🎯 Center your face inside the oval frame';
                             badge.style.background = 'rgba(245,158,11,.15)';
                             badge.style.border = '1px solid rgba(245,158,11,.4)';
@@ -1788,6 +1790,7 @@
                         const quality = checkFaceQuality(tctx, b);
                         if (!quality.ok) {
                             eyesWereClosed = false;
+                            alignedSince = 0;
                             badge.textContent = `[Stage 4/8] ☀️ Quality Check: ${quality.reason}`;
                             badge.style.background = 'rgba(239,68,68,.18)';
                             badge.style.border = '1px solid rgba(239,68,68,.4)';
@@ -1797,8 +1800,9 @@
                         }
 
                         // Stage 5: Alignment Hold & Auto-Capture
-                        faceAlignedHoldFrames++;
-                        if (faceAlignedHoldFrames >= 3) {
+                        alignedSince ||= performance.now();
+                        const remaining = HOLD_MS - (performance.now() - alignedSince);
+                        if (remaining <= 0) {
                             badge.textContent = '✓ Face Aligned & Quality OK! Capturing...';
                             badge.style.background = 'rgba(16,185,129,.3)';
                             badge.style.border = '1px solid rgba(16,185,129,.8)';
@@ -1809,14 +1813,15 @@
                             await captureSnapshot();
                             return;
                         } else {
-                            badge.textContent = '🎯 Face Aligned! Hold still to capture...';
+                            const seconds = Math.ceil(remaining / 1000);
+                            badge.textContent = `🎯 Face aligned. Hold still: ${seconds}`;
                             badge.style.background = 'rgba(16,185,129,.2)';
                             badge.style.border = '1px solid rgba(16,185,129,.6)';
                             badge.style.color = '#10b981';
-                            if (textSpan) textSpan.textContent = 'Hold still...';
+                            if (textSpan) textSpan.textContent = `Hold still... ${seconds}`;
                         }
                     } else {
-                        faceAlignedHoldFrames = 0;
+                        faceAlignedHoldFrames = 0; alignedSince = 0;
                         drawAlignmentOval(ctx, canvas, targetCx, targetCy, rx, ry, false, pulse);
                         badge.textContent = '🔍 Searching for face... Position face in camera';
                         badge.style.background = 'rgba(245,158,11,.12)';
@@ -1861,7 +1866,7 @@
         function stopFaceScan() {
             faceScanActive = false;
             isProcessingFrame = false;
-            faceAlignedHoldFrames = 0;
+            faceAlignedHoldFrames = 0; alignedSince = 0;
             const canvas = gid('face-scan-canvas'), badge = gid('face-badge');
             if (canvas) { canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height); canvas.style.display = 'none'; }
             if (badge) badge.style.display = 'none';
